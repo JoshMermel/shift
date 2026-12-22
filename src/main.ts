@@ -1159,8 +1159,8 @@ class ShiftApp {
         </div>
         <div class="gen-row">
           <div>
-            <div class="gen-label">Neutral bumpers (○)</div>
-            <div class="gen-hint">Move with dots, no goal of their own</div>
+            <div class="gen-label">Neutral dots (○)</div>
+            <div class="gen-hint">Move with colored dots, no goal of their own</div>
           </div>
           ${neutralSeg}
         </div>

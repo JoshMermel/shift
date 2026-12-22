@@ -8,14 +8,14 @@ Swipe or use the keyboard to shift every unblocked dot in the same direction at 
 
 <p align="center">
   <img src="docs/screenshots/classic.png" alt="SHIFT Classic 4x4 puzzle" width="23%" />
-  <img src="docs/screenshots/ice.png" alt="SHIFT Ice 5x5 Neutral Bumper puzzle" width="23%" />
+  <img src="docs/screenshots/ice.png" alt="SHIFT Ice 5x5 Neutral Dot puzzle" width="23%" />
   <img src="docs/screenshots/home.png" alt="SHIFT campaign book list" width="23%" />
   <img src="docs/screenshots/custom.png" alt="SHIFT Custom on-the-fly puzzle generator" width="23%" />
 </p>
 
 ## Inspiration & Credits
 
-SHIFT is an independent tribute to Nitako's discontinued Android game **Move: A Brain Shifting Puzzle** (`com.nitako.move`). All 1,700 campaign puzzles and the on-the-fly generator are 100% original — built from scratch to capture the clean, tactile feel and crisp solution structure that made *Move* so memorable, while adding new variations like **Ice**, **Neutral Bumpers**, **Linked Pairs**, **7×7 2-Pawn**, and a live **Custom** puzzle generator.
+SHIFT is an independent tribute to Nitako's discontinued Android game **Move: A Brain Shifting Puzzle** (`com.nitako.move`). All 1,700 campaign puzzles and the on-the-fly generator are 100% original — built from scratch to capture the clean, tactile feel and crisp solution structure that made *Move* so memorable, while adding new variations like **Ice**, **Neutral Dots**, **Linked Dots**, **7×7 · 2 Dots**, and a live **Custom** puzzle generator.
 
 ## Features
 
@@ -26,19 +26,19 @@ SHIFT is an independent tribute to Nitako's discontinued Android game **Move: A 
   4. `4×4 · 4 Colors`
   5. `5×5 · 1 Color`
   6. `5×5 · 5 Colors`
-  7. `4×4 · Neutral Bumper` (3 colors + 1 `○` roving brake)
-  8. `7×7 · 2-Pawn` (2 colors)
-  9. `5×5 · Linked Pair` (4 colors · 1 rigid domino pair)
+  7. `4×4 · Neutral Dot` (3 colored + 1 neutral `○`)
+  8. `7×7 · 2 Dots` (2 colors)
+  9. `5×5 · Linked Dots` (4 colors · 1 linked pair)
 - **Ice Mode (8 Books · 800 Puzzles)** — Every dot **slides as far as possible** until stopped by a wall, edge, or another dot.
   1. `4×4 · 1 Color` (3 dots)
   2. `4×4 · 4 Colors` (4 dots)
   3. `5×5 · 1 Color` (4 dots)
   4. `5×5 · 4 Colors` (4 dots)
   5. `6×6 · 4 Colors` (4 dots)
-  6. `5×5 · Neutral Bumper` (3 colors + 1 `○` catcher)
-  7. `7×7 · 2-Pawn` (2 colors)
-  8. `5×5 · Linked Pair` (4 colors · 1 rigid domino pair)
-- **Custom Puzzle Generator** — Generate fresh, exact-optimal puzzles on the fly in a background Web Worker. Choose movement physics (`Classic` / `Ice`), board size (`3×3`–`7×7`), colored dots (`1`–`5`), number of colors, neutral bumpers (`0`–`2`), and target solution length (`Short`, `Med`, `Long`, or an `Exact` move count).
+  6. `5×5 · Neutral Dot` (3 colored + 1 neutral `○`)
+  7. `7×7 · 2 Dots` (2 colors)
+  8. `5×5 · Linked Dots` (4 colors · 1 linked pair)
+- **Custom Puzzle Generator** — Generate fresh, exact-optimal puzzles on the fly in a background Web Worker. Choose movement physics (`Classic` / `Ice`), board size (`3×3`–`7×7`), colored dots (`1`–`5`), number of colors, neutral dots (`0`–`2`), and target solution length (`Short`, `Med`, `Long`, or an `Exact` move count).
 - **Live Exact Optimal Hints** — Built-in A\* (Classic) and exact BFS (Ice) solvers compute a genuinely optimal next move from *any* board state, even if you wander off-path.
 - **Hidden-Par Reward Tiers** — No forced move-limit game overs. Par stays hidden during play; on victory, you earn a tier and learn how many moves reach the next tier up:
   - **🏆🏆🏆 Perfect**: exact optimal move count
