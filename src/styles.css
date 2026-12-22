@@ -68,6 +68,20 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+html.in-play,
+html.in-play body {
+  overscroll-behavior: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html.in-play button,
+html.in-play .modal-backdrop,
+html.in-play .win-overlay {
+  touch-action: manipulation;
+}
+
 button {
   font: inherit;
   color: inherit;
@@ -425,6 +439,7 @@ h1 {
   --gap: 5px;
   --slide-ms: 145ms;
   position: relative;
+  isolation: isolate;
   width: 100%;
   aspect-ratio: 1;
   background: #242424;
@@ -654,6 +669,7 @@ h1 {
 .hint-overlay {
   position: absolute;
   inset: 0;
+  z-index: 10;
   display: grid;
   place-items: center;
   pointer-events: none;
@@ -675,6 +691,7 @@ h1 {
 .win-overlay {
   position: absolute;
   inset: 0;
+  z-index: 20;
   display: grid;
   place-items: center;
   background: rgba(24, 24, 27, 0.72);

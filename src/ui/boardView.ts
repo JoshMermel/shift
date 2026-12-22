@@ -38,7 +38,7 @@ export class BoardView {
   private colorBlind = false;
   private hintTimer: number | null = null;
 
-  constructor(onSwipe: (dir: Direction) => void) {
+  constructor() {
     this.root = document.createElement('div');
     this.root.className = 'board-shell';
 
@@ -52,46 +52,6 @@ export class BoardView {
     this.hintOverlay.className = 'hint-overlay';
 
     this.root.append(this.gridEl, this.pawnsLayer, this.hintOverlay);
-    this.bindPointerSwipe(onSwipe);
-  }
-
-  private bindPointerSwipe(onSwipe: (dir: Direction) => void): void {
-    let startX = 0;
-    let startY = 0;
-    let activeId: number | null = null;
-    let fired = false;
-
-    this.root.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 && e.pointerType === 'mouse') return;
-      activeId = e.pointerId;
-      startX = e.clientX;
-      startY = e.clientY;
-      fired = false;
-      this.root.setPointerCapture(e.pointerId);
-    });
-
-    this.root.addEventListener('pointermove', (e) => {
-      if (activeId !== e.pointerId || fired) return;
-      const dx = e.clientX - startX;
-      const dy = e.clientY - startY;
-      const threshold = 26;
-      if (Math.hypot(dx, dy) < threshold) return;
-      fired = true;
-      if (Math.abs(dx) > Math.abs(dy)) {
-        onSwipe(dx > 0 ? 'R' : 'L');
-      } else {
-        onSwipe(dy > 0 ? 'D' : 'U');
-      }
-    });
-
-    const reset = (e: PointerEvent) => {
-      if (activeId === e.pointerId) {
-        activeId = null;
-        fired = false;
-      }
-    };
-    this.root.addEventListener('pointerup', reset);
-    this.root.addEventListener('pointercancel', reset);
   }
 
   setColorBlind(enabled: boolean): void {

@@ -98,7 +98,56 @@ class ShiftApp {
     haptics.setEnabled(this.settings.haptics);
     this.initTheme();
     this.bindKeyboard();
+    this.bindGlobalSwipe();
     this.render();
+  }
+
+  private bindGlobalSwipe(): void {
+    let startX = 0;
+    let startY = 0;
+    let activeId: number | null = null;
+    let fired = false;
+
+    window.addEventListener('pointerdown', (e) => {
+      if (!this.isPlayView() || this.settingsOpen || this.solvedThisRun) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (
+        e.target instanceof Element &&
+        e.target.closest('button, input, select, textarea, a, [data-settings-modal], [data-win-overlay]')
+      ) {
+        return;
+      }
+      activeId = e.pointerId;
+      startX = e.clientX;
+      startY = e.clientY;
+      fired = false;
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (activeId !== e.pointerId || fired) return;
+      if (!this.isPlayView() || this.settingsOpen || this.solvedThisRun) {
+        activeId = null;
+        return;
+      }
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (Math.hypot(dx, dy) < 24) return;
+      fired = true;
+      if (Math.abs(dx) > Math.abs(dy)) {
+        this.applyMove(dx > 0 ? 'R' : 'L');
+      } else {
+        this.applyMove(dy > 0 ? 'D' : 'U');
+      }
+    });
+
+    const reset = (e: PointerEvent) => {
+      if (activeId === e.pointerId) {
+        activeId = null;
+        fired = false;
+      }
+    };
+    window.addEventListener('pointerup', reset);
+    window.addEventListener('pointercancel', reset);
   }
 
   private initTheme(): void {
@@ -835,6 +884,7 @@ class ShiftApp {
   private render(): void {
     this.clearWinTimer();
     this.boardView?.destroy();
+    document.documentElement.classList.toggle('in-play', this.isPlayView());
     if (this.view.kind === 'books') {
       this.boardView = null;
       this.renderHomeView();
@@ -1288,7 +1338,7 @@ class ShiftApp {
     this.bindSettingsControls();
 
     const mount = this.root.querySelector<HTMLElement>('[data-board-mount]')!;
-    this.boardView = new BoardView((dir) => this.applyMove(dir));
+    this.boardView = new BoardView();
     this.boardView.setColorBlind(this.settings.colorBlind);
     this.boardView.mountLevel(opts.level, this.currentPawns(), opts.mode);
     mount.appendChild(this.boardView.root);
