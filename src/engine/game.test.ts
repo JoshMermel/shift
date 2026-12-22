@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import rawClassic from '../data/books.json';
+import rawForest from '../data/forest_books.json';
 import rawIce from '../data/ice_books.json';
+import rawVolcano from '../data/volcano_books.json';
 import { computeOptimalHint, createInitialPawns, isSolved, stepLevel } from './game';
 import { generateCustomLevel, normalizeCustomParams } from './generator';
 import { evaluateTier, getThresholds, nextTierPrompt } from './scoring';
@@ -8,16 +10,18 @@ import type { CampaignData, CustomGenParams, Direction } from './types';
 
 const classicCampaign = rawClassic as unknown as CampaignData;
 const iceCampaign = rawIce as unknown as CampaignData;
+const forestCampaign = rawForest as unknown as CampaignData;
+const volcanoCampaign = rawVolcano as unknown as CampaignData;
 
-describe('SHIFT Classic campaign (9 books · 900 levels)', () => {
-  it('contains 9 Classic books with 100 unique levels each (900 total)', () => {
-    expect(classicCampaign.books).toHaveLength(9);
+describe('SHIFT Classic campaign (8 books · 800 levels)', () => {
+  it('contains 8 Classic books with 100 unique levels each (800 total)', () => {
+    expect(classicCampaign.books).toHaveLength(8);
     let total = 0;
     for (const book of classicCampaign.books) {
       expect(book.levels).toHaveLength(100);
       total += book.levels.length;
     }
-    expect(total).toBe(900);
+    expect(total).toBe(800);
   });
 
   it('every Classic level is solved in exact `opt` moves by its stored solution', () => {
@@ -42,7 +46,7 @@ describe('SHIFT Classic campaign (9 books · 900 levels)', () => {
     }
   });
 
-  it('live A* hint solver solves off-path states across all 9 Classic books (including Neutral Bumper, 7x7 2-Pawn & Linked Pair)', () => {
+  it('live A* hint solver solves off-path states across all 8 Classic books (including Neutral Dot & 7x7 2 Dots)', () => {
     for (const book of classicCampaign.books) {
       const lv = book.levels[25];
       let pawns = createInitialPawns(lv);
@@ -173,7 +177,7 @@ describe('SHIFT Ice campaign (8 books · 800 levels)', () => {
     }
   });
 
-  it('live exact Ice BFS hint solver solves off-path states across all 8 Ice books (including Neutral, 7x7 2-Pawn & Linked Pair)', () => {
+  it('live exact Ice BFS hint solver solves off-path states across all 8 Ice books (including Neutral Dot, 7x7 2 Dots & Frozen Dots)', () => {
     for (const book of iceCampaign.books) {
       const lv = book.levels[55];
       let pawns = createInitialPawns(lv);
@@ -243,6 +247,120 @@ describe('SHIFT Ice campaign (8 books · 800 levels)', () => {
     const iceNeutral = iceCampaign.books.find((b) => b.id === 107)!;
     checkRoving(classicNeutral, 'classic');
     checkRoving(iceNeutral, 'ice');
+  });
+});
+
+describe('SHIFT Forest campaign (3 books · 300 levels — Vines)', () => {
+  it('contains 3 Forest books with 100 unique levels each (300 total)', () => {
+    expect(forestCampaign.books).toHaveLength(3);
+    let total = 0;
+    for (const book of forestCampaign.books) {
+      expect(book.levels).toHaveLength(100);
+      total += book.levels.length;
+    }
+    expect(total).toBe(300);
+  });
+
+  it('every Forest Vines level is solved in exact `opt` moves by its stored solution', () => {
+    for (const book of forestCampaign.books) {
+      for (const lv of book.levels) {
+        let pawns = createInitialPawns(lv);
+        expect(isSolved(lv, pawns)).toBe(false);
+        expect(lv.solution.length).toBe(lv.opt);
+        expect(lv.links && lv.links.length > 0).toBe(true);
+
+        for (let i = 0; i < lv.solution.length; i++) {
+          const out = stepLevel(lv, pawns, lv.solution[i] as Direction, 'classic');
+          expect(out.changed).toBe(true);
+          pawns = out.nextPawns;
+          if (i < lv.solution.length - 1) expect(out.solved).toBe(false);
+          else expect(out.solved).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('live A* hint solver solves off-path states across all 3 Forest books (including Double Vines)', () => {
+    for (const book of forestCampaign.books) {
+      const lv = book.levels[20];
+      let pawns = createInitialPawns(lv);
+      const optFirst = lv.solution[0] as Direction;
+      for (const alt of (['U', 'D', 'L', 'R'] as Direction[]).filter((d) => d !== optFirst)) {
+        const res = stepLevel(lv, pawns, alt, 'classic');
+        if (res.changed) {
+          pawns = res.nextPawns;
+          break;
+        }
+      }
+      let steps = 0;
+      while (!isSolved(lv, pawns) && steps < lv.opt + 6) {
+        const hint = computeOptimalHint(lv, pawns, 'classic');
+        expect(hint).not.toBeNull();
+        pawns = stepLevel(lv, pawns, hint!, 'classic').nextPawns;
+        steps++;
+      }
+      expect(isSolved(lv, pawns)).toBe(true);
+    }
+  });
+});
+
+describe('SHIFT Volcano campaign (2 books · 200 levels — Cracked Obsidian)', () => {
+  it('contains 2 Volcano books with 100 unique levels each (200 total)', () => {
+    expect(volcanoCampaign.books).toHaveLength(2);
+    let total = 0;
+    for (const book of volcanoCampaign.books) {
+      expect(book.levels).toHaveLength(100);
+      total += book.levels.length;
+    }
+    expect(total).toBe(200);
+  });
+
+  it('every Volcano level is solved in exact `opt` moves with one-use cracked obsidian physics', () => {
+    for (const book of volcanoCampaign.books) {
+      for (const lv of book.levels) {
+        let pawns = createInitialPawns(lv);
+        let cracked = lv.cracked ? lv.cracked.slice() : [];
+        expect(cracked.length).toBeGreaterThan(0);
+        expect(isSolved(lv, pawns)).toBe(false);
+        expect(lv.solution.length).toBe(lv.opt);
+
+        for (let i = 0; i < lv.solution.length; i++) {
+          const out = stepLevel(lv, pawns, lv.solution[i] as Direction, 'classic', cracked);
+          expect(out.changed).toBe(true);
+          pawns = out.nextPawns;
+          cracked = out.nextCracked ?? cracked;
+          if (i < lv.solution.length - 1) expect(out.solved).toBe(false);
+          else expect(out.solved).toBe(true);
+        }
+        // At least one cracked block must have shattered
+        expect(cracked.length).toBeLessThan(lv.cracked!.length);
+      }
+    }
+  });
+
+  it('live A* hint solver solves off-path Volcano states with partially shattered blocks', () => {
+    for (const book of volcanoCampaign.books) {
+      const lv = book.levels[15];
+      let pawns = createInitialPawns(lv);
+      let cracked = lv.cracked!.slice();
+      // Take the first move (potentially shattering a block) and verify live optimal hint finishes cleanly
+      const first = stepLevel(lv, pawns, lv.solution[0] as Direction, 'classic', cracked);
+      pawns = first.nextPawns;
+      cracked = first.nextCracked ?? cracked;
+
+      let steps = 0;
+      while (!isSolved(lv, pawns) && steps < lv.opt + 4) {
+        const hint = computeOptimalHint(lv, pawns, 'classic', 80000, cracked);
+        expect(hint).not.toBeNull();
+        const out = stepLevel(lv, pawns, hint!, 'classic', cracked);
+        expect(out.changed).toBe(true);
+        pawns = out.nextPawns;
+        cracked = out.nextCracked ?? cracked;
+        steps++;
+      }
+      expect(isSolved(lv, pawns)).toBe(true);
+      expect(steps).toBe(lv.opt - 1);
+    }
   });
 });
 

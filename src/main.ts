@@ -1,5 +1,7 @@
 import rawClassicCampaign from './data/books.json';
+import rawForestCampaign from './data/forest_books.json';
 import rawIceCampaign from './data/ice_books.json';
+import rawVolcanoCampaign from './data/volcano_books.json';
 import { sound } from './engine/audio';
 import { computeOptimalHint, createInitialPawns, isSolved, stepLevel } from './engine/game';
 import { generateCustomLevel, maxTotalPawnsForSize, normalizeCustomParams } from './engine/generator';
@@ -15,6 +17,7 @@ import {
   type ProgressMap,
 } from './engine/storage';
 import type {
+  Biome,
   BookData,
   CampaignData,
   CustomGenParams,
@@ -34,9 +37,16 @@ import './styles.css';
 
 const classicBooks: BookData[] = (rawClassicCampaign as unknown as CampaignData).books;
 const iceBooks: BookData[] = (rawIceCampaign as unknown as CampaignData).books;
-const allBooks: BookData[] = [...classicBooks, ...iceBooks];
+const forestBooks: BookData[] = (rawForestCampaign as unknown as CampaignData).books;
+const volcanoBooks: BookData[] = (rawVolcanoCampaign as unknown as CampaignData).books;
+const allBooks: BookData[] = [...classicBooks, ...iceBooks, ...forestBooks, ...volcanoBooks];
 
-type HomeTab = GameMode | 'custom';
+type HomeTab = Biome | 'custom';
+
+interface HistorySnapshot {
+  pawns: PawnState[];
+  cracked: number[];
+}
 
 type ViewMode =
   | { kind: 'books' }
@@ -71,7 +81,7 @@ class ShiftApp {
   private progress: ProgressMap = loadProgress();
   private settings: SettingsState = loadSettings();
 
-  private history: PawnState[][] = [];
+  private history: HistorySnapshot[] = [];
   private historyIndex = 0;
   private solvedThisRun = false;
   private lastWinTier: RewardTier = 'none';
@@ -159,6 +169,8 @@ class ShiftApp {
       return '#/custom/play';
     }
     if (this.activeTab === 'ice') return '#/ice';
+    if (this.activeTab === 'forest') return '#/forest';
+    if (this.activeTab === 'volcano') return '#/volcano';
     if (this.activeTab === 'custom') return '#/custom';
     return '#/';
   }
@@ -208,7 +220,7 @@ class ShiftApp {
         this.customCounter = saved.counter;
         this.customBest = saved.best;
         this.view = { kind: 'playCustom' };
-        this.history = [createInitialPawns(saved.puzzle.level)];
+        this.history = [this.initialSnapshot(saved.puzzle.level)];
         this.historyIndex = 0;
         this.solvedThisRun = false;
         this.lastWinTier = 'none';
@@ -225,6 +237,10 @@ class ShiftApp {
 
     if (hash === '#/ice') {
       this.activeTab = 'ice';
+    } else if (hash === '#/forest') {
+      this.activeTab = 'forest';
+    } else if (hash === '#/volcano') {
+      this.activeTab = 'volcano';
     } else if (hash === '#/custom') {
       this.activeTab = 'custom';
     } else {
@@ -353,8 +369,21 @@ class ShiftApp {
     return allBooks.find((b) => b.id === bookId) ?? classicBooks[0];
   }
 
-  private getBooksForMode(mode: GameMode): BookData[] {
-    return mode === 'ice' ? iceBooks : classicBooks;
+  private getBookBiome(book: BookData): Biome {
+    return book.biome ?? book.mode;
+  }
+
+  private getBooksForBiome(biome: Biome): BookData[] {
+    switch (biome) {
+      case 'ice':
+        return iceBooks;
+      case 'forest':
+        return forestBooks;
+      case 'volcano':
+        return volcanoBooks;
+      default:
+        return classicBooks;
+    }
   }
 
   private getLevel(bookId: number, levelId: number): LevelData {
@@ -362,14 +391,21 @@ class ShiftApp {
     return book.levels.find((l) => l.id === levelId) ?? book.levels[0];
   }
 
-  private activePlayContext(): { level: LevelData; mode: GameMode } | null {
+  private initialSnapshot(level: LevelData): HistorySnapshot {
+    return {
+      pawns: createInitialPawns(level),
+      cracked: level.cracked ? level.cracked.slice() : [],
+    };
+  }
+
+  private activePlayContext(): { level: LevelData; mode: GameMode; biome: Biome } | null {
     if (this.view.kind === 'play') {
       const book = this.getBook(this.view.bookId);
       const level = this.getLevel(this.view.bookId, this.view.levelId);
-      return { level, mode: book.mode };
+      return { level, mode: book.mode, biome: this.getBookBiome(book) };
     }
     if (this.view.kind === 'playCustom' && this.customPuzzle) {
-      return { level: this.customPuzzle.level, mode: this.customPuzzle.mode };
+      return { level: this.customPuzzle.level, mode: this.customPuzzle.mode, biome: this.customPuzzle.mode };
     }
     return null;
   }
@@ -414,7 +450,7 @@ class ShiftApp {
     this.lastPlayedLevelByBook.set(bookId, levelId);
     const level = this.getLevel(bookId, levelId);
     this.view = { kind: 'play', bookId, levelId };
-    this.history = [createInitialPawns(level)];
+    this.history = [this.initialSnapshot(level)];
     this.historyIndex = 0;
     this.solvedThisRun = false;
     this.lastWinTier = 'none';
@@ -431,7 +467,7 @@ class ShiftApp {
     this.customBest = null;
     this.customError = null;
     this.view = { kind: 'playCustom' };
-    this.history = [createInitialPawns(result.level)];
+    this.history = [this.initialSnapshot(result.level)];
     this.historyIndex = 0;
     this.solvedThisRun = false;
     this.lastWinTier = 'none';
@@ -524,10 +560,14 @@ class ShiftApp {
   }
 
   private currentPawns(): PawnState[] {
-    return this.history[this.historyIndex];
+    return this.history[this.historyIndex].pawns;
   }
 
-  private completeSolve(level: LevelData, mode: GameMode): void {
+  private currentCracked(): number[] {
+    return this.history[this.historyIndex].cracked;
+  }
+
+  private completeSolve(level: LevelData, mode: GameMode, biome: Biome): void {
     if (!this.isPlayView()) return;
     const moves = this.historyIndex;
     const tier = evaluateTier(moves, level.opt);
@@ -558,7 +598,7 @@ class ShiftApp {
     this.solvedThisRun = true;
     this.lastWinTier = tier;
     this.lastWinNewBest = isNewBest;
-    sound.playWin(tier === 'trophies');
+    sound.playWin(tier === 'trophies', biome);
     haptics.win(tier === 'trophies');
     this.updatePlayHud();
     this.clearWinTimer();
@@ -574,43 +614,59 @@ class ShiftApp {
     const ctx = this.activePlayContext();
     if (!ctx) return;
     const pawns = this.currentPawns();
-    const outcome = stepLevel(ctx.level, pawns, dir, ctx.mode);
+    const cracked = this.currentCracked();
+    const outcome = stepLevel(ctx.level, pawns, dir, ctx.mode, cracked);
     this.boardView?.clearHint();
 
     if (!outcome.changed) {
-      sound.playBlocked();
+      sound.playBlocked(ctx.biome);
       haptics.blocked();
       this.boardView?.updatePawns(pawns, outcome.blockedIds, dir, 0);
       return;
     }
 
+    const nextCracked = outcome.nextCracked ?? cracked;
     this.history = this.history.slice(0, this.historyIndex + 1);
-    this.history.push(outcome.nextPawns);
+    this.history.push({ pawns: outcome.nextPawns, cracked: nextCracked });
     this.historyIndex++;
 
     this.boardView?.updatePawns(outcome.nextPawns, outcome.blockedIds, dir, outcome.maxSlideCells);
+    if (outcome.brokenCracked && outcome.brokenCracked.length > 0) {
+      this.boardView?.updateCracked(nextCracked, outcome.brokenCracked);
+    }
 
     if (outcome.solved) {
-      this.completeSolve(ctx.level, ctx.mode);
+      if (outcome.brokenCracked && outcome.brokenCracked.length > 0) {
+        sound.playShatter();
+      }
+      this.completeSolve(ctx.level, ctx.mode, ctx.biome);
     } else {
       const newlySeated = outcome.newlySeatedIds.length > 0;
-      sound.playMove(this.historyIndex - 1, newlySeated, ctx.mode === 'ice');
-      if (newlySeated) haptics.seated();
+      const shattered = Boolean(outcome.brokenCracked && outcome.brokenCracked.length > 0);
+      if (shattered) {
+        sound.playShatter();
+        haptics.shatter();
+      } else {
+        sound.playMove(this.historyIndex - 1, newlySeated, ctx.biome);
+        if (newlySeated) haptics.seated();
+      }
       this.updatePlayHud();
     }
   }
 
   private undo(): void {
     if (!this.isPlayView() || this.historyIndex === 0) return;
+    const ctx = this.activePlayContext();
     this.clearWinTimer();
     if (this.solvedThisRun) {
       this.solvedThisRun = false;
       this.hideWinOverlay();
     }
     this.historyIndex--;
-    sound.playUndo();
+    sound.playUndo(ctx?.biome ?? 'classic');
     this.boardView?.clearHint();
     this.boardView?.updatePawns(this.currentPawns(), [], null);
+    this.boardView?.updateCracked(this.currentCracked());
     this.updatePlayHud();
   }
 
@@ -618,13 +674,18 @@ class ShiftApp {
     if (!this.isPlayView() || this.historyIndex >= this.history.length - 1 || this.solvedThisRun) return;
     const ctx = this.activePlayContext();
     if (!ctx) return;
+    const prevCracked = this.currentCracked();
     this.historyIndex++;
+    const nextCracked = this.currentCracked();
+    const broken = prevCracked.filter((c) => !nextCracked.includes(c));
     this.boardView?.clearHint();
     this.boardView?.updatePawns(this.currentPawns(), [], null);
+    this.boardView?.updateCracked(nextCracked, broken);
     if (isSolved(ctx.level, this.currentPawns())) {
-      this.completeSolve(ctx.level, ctx.mode);
+      this.completeSolve(ctx.level, ctx.mode, ctx.biome);
     } else {
-      sound.playMove(this.historyIndex - 1, false, ctx.mode === 'ice');
+      if (broken.length > 0) sound.playShatter();
+      else sound.playMove(this.historyIndex - 1, false, ctx.biome);
       this.updatePlayHud();
     }
   }
@@ -633,13 +694,14 @@ class ShiftApp {
     const ctx = this.activePlayContext();
     if (!ctx) return;
     this.clearWinTimer();
-    this.history = [createInitialPawns(ctx.level)];
+    this.history = [this.initialSnapshot(ctx.level)];
     this.historyIndex = 0;
     this.solvedThisRun = false;
     this.hideWinOverlay();
-    sound.playUndo();
+    sound.playUndo(ctx.biome);
     this.boardView?.clearHint();
     this.boardView?.updatePawns(this.currentPawns(), [], null);
+    this.boardView?.updateCracked(this.currentCracked());
     this.updatePlayHud();
   }
 
@@ -652,7 +714,7 @@ class ShiftApp {
     if (this.historyIndex === 0 && ctx.level.solution.length > 0) {
       dir = ctx.level.solution[0] as Direction;
     } else {
-      dir = computeOptimalHint(ctx.level, this.currentPawns(), ctx.mode);
+      dir = computeOptimalHint(ctx.level, this.currentPawns(), ctx.mode, 80000, this.currentCracked());
     }
     this.hintBusy = false;
     if (dir) {
@@ -667,12 +729,12 @@ class ShiftApp {
     }
     if (this.view.kind !== 'play') return;
     const book = this.getBook(this.view.bookId);
-    const modeBooks = this.getBooksForMode(book.mode);
-    const bookIdx = modeBooks.findIndex((b) => b.id === book.id);
+    const biomeBooks = this.getBooksForBiome(this.getBookBiome(book));
+    const bookIdx = biomeBooks.findIndex((b) => b.id === book.id);
     if (this.view.levelId < book.levels.length) {
       this.startLevel(this.view.bookId, this.view.levelId + 1, 'replace');
-    } else if (bookIdx >= 0 && bookIdx + 1 < modeBooks.length) {
-      this.startLevel(modeBooks[bookIdx + 1].id, 1, 'replace');
+    } else if (bookIdx >= 0 && bookIdx + 1 < biomeBooks.length) {
+      this.startLevel(biomeBooks[bookIdx + 1].id, 1, 'replace');
     } else {
       this.view = { kind: 'levels', bookId: this.view.bookId };
       this.syncUrl('replace');
@@ -1195,15 +1257,19 @@ class ShiftApp {
     const tagline =
       tab === 'ice'
         ? 'Dots slide until blocked by a wall, edge, or another dot.'
-        : tab === 'custom'
-          ? 'Build a fresh puzzle on the fly with exact optimal hints.'
-          : 'All dots move 1 step together unless blocked.';
+        : tab === 'forest'
+          ? 'Vine-linked dots move together as one rigid piece.'
+          : tab === 'volcano'
+            ? 'Cracked obsidian stops a dot once, then shatters.'
+            : tab === 'custom'
+              ? 'Build a fresh puzzle on the fly with exact optimal hints.'
+              : 'All dots move 1 step together unless blocked.';
 
     let bodyHtml = '';
     if (tab === 'custom') {
       bodyHtml = this.renderCustomBody();
     } else {
-      const books = this.getBooksForMode(tab);
+      const books = this.getBooksForBiome(tab);
       const totalLevels = books.reduce((s, b) => s + b.levels.length, 0);
       let totalCleared = 0;
       let totalTrophies = 0;
@@ -1257,12 +1323,18 @@ class ShiftApp {
           ${this.renderSettingsButton()}
         </header>
 
-        <nav class="mode-tabs" role="tablist" aria-label="Game mode">
+        <nav class="mode-tabs" role="tablist" aria-label="Game biome">
           <button class="mode-tab ${tab === 'classic' ? 'is-active' : ''}" data-tab="classic" role="tab" aria-selected="${tab === 'classic'}">
             Classic <span class="tab-count">${classicBooks.length}</span>
           </button>
           <button class="mode-tab ${tab === 'ice' ? 'is-active' : ''}" data-tab="ice" role="tab" aria-selected="${tab === 'ice'}">
             Ice <span class="tab-count">${iceBooks.length}</span>
+          </button>
+          <button class="mode-tab ${tab === 'forest' ? 'is-active' : ''}" data-tab="forest" role="tab" aria-selected="${tab === 'forest'}">
+            Forest <span class="tab-count">${forestBooks.length}</span>
+          </button>
+          <button class="mode-tab ${tab === 'volcano' ? 'is-active' : ''}" data-tab="volcano" role="tab" aria-selected="${tab === 'volcano'}">
+            Volcano <span class="tab-count">${volcanoBooks.length}</span>
           </button>
           <button class="mode-tab ${tab === 'custom' ? 'is-active' : ''}" data-tab="custom" role="tab" aria-selected="${tab === 'custom'}">
             Custom
@@ -1366,9 +1438,23 @@ class ShiftApp {
     });
   }
 
+  private biomeTitlePrefix(biome: Biome): string {
+    switch (biome) {
+      case 'ice':
+        return 'Ice · ';
+      case 'forest':
+        return 'Forest · ';
+      case 'volcano':
+        return 'Volcano · ';
+      default:
+        return '';
+    }
+  }
+
   private renderLevelsView(bookId: number): void {
     const book = this.getBook(bookId);
-    this.activeTab = book.mode;
+    const biome = this.getBookBiome(book);
+    this.activeTab = biome;
     const st = this.bookStats(book);
 
     const lastPlayed = this.lastPlayedLevelByBook.get(book.id);
@@ -1387,7 +1473,7 @@ class ShiftApp {
       })
       .join('');
 
-    const prefix = book.mode === 'ice' ? 'Ice · ' : '';
+    const prefix = this.biomeTitlePrefix(biome);
     const subParts = [book.subtitle, `${st.cleared}/${book.levels.length} solved`, `🏆 ${st.trophies}`].filter(Boolean);
 
     this.root.innerHTML = `
@@ -1433,6 +1519,7 @@ class ShiftApp {
     extraRightBtnHtml?: string;
     level: LevelData;
     mode: GameMode;
+    biome: Biome;
     bestText: string;
     navHint: string;
   }): void {
@@ -1483,7 +1570,7 @@ class ShiftApp {
     const mount = this.root.querySelector<HTMLElement>('[data-board-mount]')!;
     this.boardView = new BoardView();
     this.boardView.setColorBlind(this.settings.colorBlind);
-    this.boardView.mountLevel(opts.level, this.currentPawns(), opts.mode);
+    this.boardView.mountLevel(opts.level, this.currentPawns(), opts.mode, opts.biome, this.currentCracked());
     mount.appendChild(this.boardView.root);
 
     this.root.querySelector('[data-ctrl="undo"]')?.addEventListener('click', () => this.undo());
@@ -1494,19 +1581,23 @@ class ShiftApp {
 
   private renderPlayView(bookId: number, levelId: number): void {
     const book = this.getBook(bookId);
-    this.activeTab = book.mode;
+    const biome = this.getBookBiome(book);
+    this.activeTab = biome;
     const level = this.getLevel(bookId, levelId);
     const prog = this.progress[levelKey(bookId, levelId)];
     const prevDisabled = levelId <= 1 ? 'disabled' : '';
     const nextDisabled = levelId >= book.levels.length ? 'disabled' : '';
     const hasNeutral = level.pawns.some((p) => p[0] < 0);
     const hasLinks = Boolean(level.links && level.links.length > 0);
-    const modeLabel = book.mode === 'ice' ? `Ice · ${book.name}` : book.name;
+    const hasCracked = Boolean(level.cracked && level.cracked.length > 0);
+    const modeLabel = `${this.biomeTitlePrefix(biome)}${book.name}`;
     const ruleNote = hasNeutral
       ? `${modeLabel} · ○ has no goal`
       : hasLinks
-        ? `${modeLabel} · linked dots move as one`
-        : modeLabel;
+        ? `${modeLabel} · ${biome === 'ice' ? 'frozen' : 'linked'} dots move as one`
+        : hasCracked
+          ? `${modeLabel} · breaks on impact`
+          : modeLabel;
 
     this.renderPlayScaffold({
       backLabel: '← Levels',
@@ -1523,6 +1614,7 @@ class ShiftApp {
       `,
       level,
       mode: book.mode,
+      biome,
       bestText: prog ? `${prog.bestMoves} ${tierBadgeText(prog.tier)}` : '—',
       navHint: '[ ] prev/next level',
     });
@@ -1572,6 +1664,7 @@ class ShiftApp {
       extraRightBtnHtml: `<button class="text-btn" data-custom-reroll title="Generate another (])">New</button>`,
       level,
       mode,
+      biome: mode,
       bestText: this.customBest ? `${this.customBest.bestMoves} ${tierBadgeText(this.customBest.tier)}` : '—',
       navHint: '] new puzzle',
     });

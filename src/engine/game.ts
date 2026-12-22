@@ -159,7 +159,8 @@ export function stepLevel(
   level: LevelData,
   pawns: PawnState[],
   dir: Direction,
-  mode: GameMode = 'classic'
+  mode: GameMode = 'classic',
+  intactCracked?: number[]
 ): StepOutcome {
   if (level.links && level.links.length > 0) {
     return stepLevelLinked(level, pawns, dir, mode);
@@ -167,6 +168,9 @@ export function stepLevel(
   const size = level.size;
   const [dr, dc] = DIR_DELTA[dir];
   const wallSet = new Set(level.walls);
+  const activeCracked = intactCracked ?? level.cracked ?? [];
+  const crackedSet = activeCracked.length > 0 ? new Set(activeCracked) : null;
+  const brokenSet = crackedSet ? new Set<number>() : null;
 
   // Process pawns front-to-back along movement direction so chains resolve simultaneously.
   const order = pawns
@@ -195,6 +199,10 @@ export function stepLevel(
         const nc = c + dc;
         if (nr < 0 || nr >= size || nc < 0 || nc >= size) break;
         const npos = nr * size + nc;
+        if (crackedSet?.has(npos)) {
+          brokenSet!.add(npos);
+          break;
+        }
         if (wallSet.has(npos) || occupied.has(npos)) break;
         r = nr;
         c = nc;
@@ -205,7 +213,9 @@ export function stepLevel(
       const nc = c + dc;
       if (nr >= 0 && nr < size && nc >= 0 && nc < size) {
         const npos = nr * size + nc;
-        if (!wallSet.has(npos) && !occupied.has(npos)) {
+        if (crackedSet?.has(npos)) {
+          brokenSet!.add(npos);
+        } else if (!wallSet.has(npos) && !occupied.has(npos)) {
           r = nr;
           c = nc;
           slid = 1;
@@ -228,14 +238,24 @@ export function stepLevel(
     }
   }
 
+  const brokenCracked = brokenSet && brokenSet.size > 0 ? Array.from(brokenSet) : undefined;
+  const nextCracked =
+    crackedSet && activeCracked.length > 0
+      ? brokenSet && brokenSet.size > 0
+        ? activeCracked.filter((c) => !brokenSet.has(c))
+        : activeCracked
+      : undefined;
+
   return {
-    changed: movedIds.length > 0,
+    changed: movedIds.length > 0 || (brokenCracked !== undefined && brokenCracked.length > 0),
     nextPawns,
     movedIds,
     blockedIds,
     newlySeatedIds,
     maxSlideCells,
     solved: isSolved(level, nextPawns),
+    brokenCracked,
+    nextCracked,
   };
 }
 
@@ -672,18 +692,160 @@ function computeLinkedHint(
 }
 
 /**
+ * Exact A* solver for Volcano levels with one-use cracked obsidian blocks.
+ * Packs pawn positions (5 bits each, up to 4 pawns = 20 bits) + intact cracked bitmask (<=4 bits).
+ */
+function computeCrackedHint(
+  level: LevelData,
+  currentPawns: PawnState[],
+  intactCracked: number[],
+  maxNodes: number
+): Direction | null {
+  const size = level.size;
+  const nCells = size * size;
+  const nPawns = currentPawns.length;
+  const allCracked = level.cracked ?? [];
+  const kCracked = allCracked.length;
+  const bits = 5;
+  const cellMask = (1 << bits) - 1;
+  const pawnMask = (1 << (bits * nPawns)) - 1;
+  const shiftC = bits * nPawns;
+
+  const permWalls = new Uint8Array(nCells);
+  for (const w of level.walls) permWalls[w] = 1;
+
+  const crackedIdxAt = new Int8Array(nCells).fill(-1);
+  for (let i = 0; i < kCracked; i++) crackedIdxAt[allCracked[i]] = i;
+
+  const intactSet = new Set(intactCracked);
+  let startCmask = 0;
+  for (let i = 0; i < kCracked; i++) {
+    if (intactSet.has(allCracked[i])) startCmask |= 1 << i;
+  }
+
+  const startArr = currentPawns.map((p) => p.pos);
+  const goalByColor = new Map<number, number>();
+  for (const [col, gpos] of level.goals) goalByColor.set(col, gpos);
+  const goalArr = currentPawns.map((p) => goalByColor.get(p.color) ?? 0);
+
+  let startKey = startCmask << shiftC;
+  let goalPawnsKey = 0;
+  for (let i = 0; i < nPawns; i++) {
+    startKey |= startArr[i] << (bits * i);
+    goalPawnsKey |= goalArr[i] << (bits * i);
+  }
+  if ((startKey & pawnMask) === goalPawnsKey) return null;
+
+  const gridDist = getGridDist(level);
+  const occ = new Uint8Array(nCells);
+  const order = new Array<number>(nPawns);
+  const uArr = new Array<number>(nPawns);
+  const vArr = new Array<number>(nPawns);
+  const nxt = new Array<number>(nPawns);
+
+  const unpackPos = (key: number, out: number[]): void => {
+    for (let i = 0; i < nPawns; i++) out[i] = (key >>> (bits * i)) & cellMask;
+  };
+
+  const heuristic = (arr: number[]): number => {
+    let h = 0;
+    for (let i = 0; i < nPawns; i++) {
+      const d = gridDist[arr[i] * nCells + goalArr[i]];
+      if (d > h) h = d;
+    }
+    return h;
+  };
+
+  const stepPacked = (key: number, arr: number[], dir: Direction): number => {
+    const [dr, dc] = DIR_DELTA[dir];
+    const cmask = key >>> shiftC;
+    sortOrderInPlace(order, arr, size, dr, dc);
+    occ.fill(0);
+    let brokenBits = 0;
+    for (let k = 0; k < nPawns; k++) {
+      const i = order[k];
+      const r = Math.floor(arr[i] / size);
+      const c = arr[i] % size;
+      const nr = r + dr;
+      const nc = c + dc;
+      if (nr >= 0 && nr < size && nc >= 0 && nc < size) {
+        const np = nr * size + nc;
+        const ci = crackedIdxAt[np];
+        if (ci >= 0 && ((cmask >>> ci) & 1)) {
+          brokenBits |= 1 << ci;
+        } else if (!permWalls[np] && !occ[np]) {
+          occ[np] = 1;
+          nxt[i] = np;
+          continue;
+        }
+      }
+      occ[arr[i]] = 1;
+      nxt[i] = arr[i];
+    }
+    let res = (cmask & ~brokenBits) << shiftC;
+    for (let i = 0; i < nPawns; i++) res |= nxt[i] << (bits * i);
+    return res;
+  };
+
+  const maxF = 48;
+  const buckets: number[][] = Array.from({ length: maxF + 1 }, () => []);
+  const gDist = new Map<number, number>([[startKey, 0]]);
+  const firstDir = new Map<number, Direction>();
+
+  const h0 = heuristic(startArr);
+  if (h0 > maxF) return null;
+  buckets[h0].push(startKey);
+
+  let expanded = 0;
+  for (let f = h0; f <= maxF; f++) {
+    const bucket = buckets[f];
+    for (let bi = 0; bi < bucket.length; bi++) {
+      const u = bucket[bi];
+      const g = gDist.get(u)!;
+      unpackPos(u, uArr);
+      if (g + heuristic(uArr) > f) continue;
+      if ((u & pawnMask) === goalPawnsKey) return firstDir.get(u) ?? null;
+      if (++expanded > maxNodes) return null;
+      for (const dir of ALL_DIRECTIONS) {
+        const v = stepPacked(u, uArr, dir);
+        if (v === u) continue;
+        const ng = g + 1;
+        const prev = gDist.get(v);
+        if (prev === undefined || ng < prev) {
+          unpackPos(v, vArr);
+          const nf = ng + heuristic(vArr);
+          if (nf <= maxF) {
+            gDist.set(v, ng);
+            firstDir.set(v, g === 0 ? dir : firstDir.get(u)!);
+            buckets[nf].push(v);
+          }
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/**
  * Fast exact solver from ANY live board state so the Hint button always gives
- * a genuinely optimal next move (supports Classic, Ice, Neutral Bumper, Linked Pairs, and 7x7 2-Pawn).
+ * a genuinely optimal next move (supports Classic, Ice, Neutral Dot, Forest Vines, Volcano Cracked Obsidian, and 7x7 2 Dots).
  */
 export function computeOptimalHint(
   level: LevelData,
   currentPawns: PawnState[],
   mode: GameMode = 'classic',
-  maxNodes = 80000
+  maxNodes = 80000,
+  intactCracked?: number[]
 ): Direction | null {
   if (isSolved(level, currentPawns)) return null;
   if (level.links && level.links.length > 0) {
     return computeLinkedHint(level, currentPawns, mode, maxNodes);
+  }
+  if (level.cracked && level.cracked.length > 0) {
+    const remaining = intactCracked ?? level.cracked;
+    if (remaining.length > 0) {
+      return computeCrackedHint(level, currentPawns, remaining, maxNodes);
+    }
   }
   if (mode === 'ice') {
     return computeIceHint(level, currentPawns, maxNodes);

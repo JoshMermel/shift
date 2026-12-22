@@ -29,6 +29,11 @@ class HapticsEngine {
     this.pulse(10);
   }
 
+  /** Punchy double-tap when a cracked obsidian block shatters. */
+  shatter(): void {
+    this.pulse([10, 22, 14]);
+  }
+
   /** Celebratory pulse sequence on puzzle completion. */
   win(isPerfect: boolean): void {
     this.pulse(isPerfect ? [12, 36, 12, 36, 24] : [12, 42, 18]);

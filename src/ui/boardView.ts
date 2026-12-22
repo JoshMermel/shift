@@ -1,5 +1,5 @@
 import { isGoalCellForColor } from '../engine/game';
-import type { Direction, GameMode, LevelData, PawnState } from '../engine/types';
+import type { Biome, Direction, GameMode, LevelData, PawnState } from '../engine/types';
 import { PALETTE } from './colors';
 
 const BUMP_OFFSET: Record<Direction, [number, number]> = {
@@ -32,6 +32,7 @@ export class BoardView {
   private pawnsLayer: HTMLDivElement;
   private hintOverlay: HTMLDivElement;
   private pawnEls = new Map<number, HTMLDivElement>();
+  private crackedEls = new Map<number, HTMLDivElement>();
   private linkRefs: LinkBarRef[] = [];
   private level: LevelData | null = null;
   private mode: GameMode = 'classic';
@@ -59,7 +60,13 @@ export class BoardView {
     this.root.classList.toggle('color-blind', enabled);
   }
 
-  mountLevel(level: LevelData, pawns: PawnState[], mode: GameMode = 'classic'): void {
+  mountLevel(
+    level: LevelData,
+    pawns: PawnState[],
+    mode: GameMode = 'classic',
+    biome: Biome = mode,
+    intactCracked?: number[]
+  ): void {
     this.level = level;
     this.mode = mode;
     this.clearHint();
@@ -67,10 +74,17 @@ export class BoardView {
     this.root.style.setProperty('--grid-size', String(size));
     this.root.style.setProperty('--slide-ms', mode === 'ice' ? '185ms' : '145ms');
     this.root.classList.toggle('mode-ice', mode === 'ice');
+    this.root.classList.toggle('biome-classic', biome === 'classic');
+    this.root.classList.toggle('biome-ice', biome === 'ice');
+    this.root.classList.toggle('biome-forest', biome === 'forest');
+    this.root.classList.toggle('biome-volcano', biome === 'volcano');
     this.root.classList.toggle('grid-large', size >= 7);
 
     this.gridEl.innerHTML = '';
+    this.crackedEls.clear();
     const wallSet = new Set(level.walls);
+    const allCrackedSet = new Set(level.cracked ?? []);
+    const intactSet = new Set(intactCracked ?? level.cracked ?? []);
     const goalColorByPos = new Map<number, number>();
     for (const [col, pos] of level.goals) {
       goalColorByPos.set(pos, col);
@@ -103,6 +117,21 @@ export class BoardView {
       } else {
         cell.classList.add('cell-empty');
       }
+
+      if (allCrackedSet.has(pos)) {
+        const crackedEl = document.createElement('div');
+        crackedEl.className = 'cracked-tile';
+        if (!intactSet.has(pos)) crackedEl.classList.add('is-shattered');
+        crackedEl.innerHTML = `
+          <svg viewBox="0 0 40 40" class="cracked-svg" aria-hidden="true">
+            <path d="M8 5 L17 16 L13 23 L24 35 M31 8 L20 19 M11 32 L18 24" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M8 5 L17 16 L13 23 L24 35 M31 8 L20 19" fill="none" class="cracked-ember" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        `;
+        cell.appendChild(crackedEl);
+        this.crackedEls.set(pos, crackedEl);
+      }
+
       this.gridEl.appendChild(cell);
     }
 
@@ -128,6 +157,11 @@ export class BoardView {
 
         const barEl = document.createElement('div');
         barEl.className = 'pawn-link-bar';
+        if (biome === 'forest') {
+          const leaf = document.createElement('span');
+          leaf.className = 'vine-leaf';
+          barEl.appendChild(leaf);
+        }
 
         bumpEl.appendChild(barEl);
         slotEl.appendChild(bumpEl);
@@ -222,6 +256,26 @@ export class BoardView {
             { duration: 150, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
           );
         }
+      }
+    }
+  }
+
+  updateCracked(intactCracked: number[], justBroken: number[] = []): void {
+    if (this.crackedEls.size === 0) return;
+    const intactSet = new Set(intactCracked);
+    const brokenSet = new Set(justBroken);
+    for (const [pos, el] of this.crackedEls.entries()) {
+      const shattered = !intactSet.has(pos);
+      el.classList.toggle('is-shattered', shattered);
+      if (brokenSet.has(pos)) {
+        el.animate(
+          [
+            { transform: 'scale(1)', opacity: 1 },
+            { transform: 'scale(1.1)', opacity: 0.9, offset: 0.3 },
+            { transform: 'scale(0.65)', opacity: 0 },
+          ],
+          { duration: 200, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+        );
       }
     }
   }

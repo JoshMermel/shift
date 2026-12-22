@@ -22,6 +22,8 @@
   --danger: #b91c1c;
   --board-border: #18181b;
   --board-ice-border: #163044;
+  --board-forest-border: #143022;
+  --board-volcano-border: #381d18;
   --backdrop: rgba(24, 24, 27, 0.5);
 }
 
@@ -49,6 +51,8 @@
   --danger: #f87171;
   --board-border: #383842;
   --board-ice-border: #2e506b;
+  --board-forest-border: #28523d;
+  --board-volcano-border: #63342b;
   --backdrop: rgba(0, 0, 0, 0.68);
 }
 
@@ -163,6 +167,8 @@ h1 {
   border: 1px solid var(--border);
   font-size: 0.84rem;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .text-btn:hover {
@@ -173,17 +179,25 @@ h1 {
 /* Flat underlined mode tabs */
 .mode-tabs {
   display: flex;
-  gap: 20px;
+  gap: 18px;
   border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.mode-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .mode-tab {
   padding: 8px 2px 10px;
-  font-size: 0.92rem;
+  font-size: 0.9rem;
   font-weight: 600;
   color: var(--text-dim);
   border-bottom: 2px solid transparent;
   margin-bottom: -1px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .mode-tab:hover {
@@ -455,9 +469,21 @@ h1 {
 }
 
 /* Ice board: crisp flat deep-slate frost — zero glow */
-.board-shell.mode-ice {
+.board-shell.biome-ice {
   background: #264257;
   border-color: var(--board-ice-border);
+}
+
+/* Forest board: flat deep evergreen pine */
+.board-shell.biome-forest {
+  background: #1d3b2c;
+  border-color: var(--board-forest-border);
+}
+
+/* Volcano board: flat matte volcanic basalt */
+.board-shell.biome-volcano {
+  background: #36201c;
+  border-color: var(--board-volcano-border);
 }
 
 .board-shell.grid-large {
@@ -490,17 +516,61 @@ h1 {
   background: #0d0d0d;
 }
 
-.board-shell.mode-ice .cell-empty {
+.board-shell.biome-ice .cell-empty {
   background: #132838;
 }
 
-/* 2. Wall block: solid bright flat gray — unmistakable against black empty cells */
+.board-shell.biome-forest .cell-empty {
+  background: #0f231a;
+}
+
+.board-shell.biome-volcano .cell-empty {
+  background: #1b1110;
+}
+
+/* 2. Wall block: solid bright flat gray — unmistakable against dark empty cells */
 .cell-wall {
   background: #d4d2cb;
 }
 
-.board-shell.mode-ice .cell-wall {
+.board-shell.biome-ice .cell-wall {
   background: #c7dbea;
+}
+
+.board-shell.biome-forest .cell-wall {
+  background: #c4cfc0;
+}
+
+.board-shell.biome-volcano .cell-wall {
+  background: #cfc4be;
+}
+
+/* One-use Cracked Obsidian block (Volcano): solid cracked stone so it reads unmistakably as a breakable wall, not a goal */
+.cracked-tile {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: #8f7f78;
+  border: 2px solid #594b45;
+  color: #1b1110;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+
+.cracked-tile.is-shattered {
+  opacity: 0;
+  transform: scale(0.75);
+}
+
+.cracked-svg {
+  width: 82%;
+  height: 82%;
+}
+
+.cracked-ember {
+  stroke: #ea580c;
 }
 
 .cell-wall.wall-join-t { border-top-left-radius: 1px; border-top-right-radius: 1px; }
@@ -615,6 +685,33 @@ h1 {
   background: #e4e4e7;
   border: 2px solid #0d0d0d;
   border-radius: 999px;
+  display: grid;
+  place-items: center;
+}
+
+/* Ice: crisp crystal bridge for Frozen Dots */
+.board-shell.biome-ice .pawn-link-bar {
+  background: #bae6fd;
+  border-color: #0c4a6e;
+}
+
+/* Forest: flat green vine connector with subtle leaf knot */
+.board-shell.biome-forest .pawn-link-bar {
+  background: #4ade80;
+  border-color: #14532d;
+}
+
+.vine-leaf {
+  width: 10px;
+  height: 10px;
+  background: #22c55e;
+  border: 2px solid #14532d;
+  border-radius: 0 70% 0 70%;
+  transform: rotate(-12deg);
+}
+
+.pawn-link-slot.link-v .vine-leaf {
+  transform: rotate(78deg);
 }
 
 .pawn-link-slot.link-h .pawn-link-bar {
@@ -1059,6 +1156,15 @@ h1 {
   }
   .shell-play .ctrl-btn {
     padding: 13px 6px;
+  }
+  .mode-tabs {
+    gap: 14px;
+  }
+  .mode-tab {
+    font-size: 0.86rem;
+  }
+  .tab-count {
+    display: none;
   }
   .gen-row {
     flex-direction: column;

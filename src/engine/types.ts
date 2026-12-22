@@ -1,5 +1,6 @@
 export type Direction = 'U' | 'D' | 'L' | 'R';
 export type GameMode = 'classic' | 'ice';
+export type Biome = 'classic' | 'ice' | 'forest' | 'volcano';
 
 export interface LevelData {
   id: number;
@@ -7,17 +8,20 @@ export interface LevelData {
   opt: number;
   solution: string;
   walls: number[];
-  /** Each entry is [colorIndex, cellIndex]; colorIndex -1 = neutral bumper dot */
+  /** Optional one-use cracked obsidian blocks (stop a dot once, then shatter into open floor) */
+  cracked?: number[];
+  /** Each entry is [colorIndex, cellIndex]; colorIndex -1 = neutral dot */
   pawns: [number, number][];
   /** Each entry is [colorIndex, cellIndex] */
   goals: [number, number][];
-  /** Optional rigid linked pawn pairs [pawnIdxA, pawnIdxB] moving as a 1x2 domino */
+  /** Optional rigid linked dot pairs [pawnIdxA, pawnIdxB] moving as a 1x2 unit */
   links?: [number, number][];
 }
 
 export interface BookData {
   id: number;
   mode: GameMode;
+  biome?: Biome;
   slug: string;
   name: string;
   subtitle: string;
@@ -44,6 +48,10 @@ export interface StepOutcome {
   newlySeatedIds: number[];
   maxSlideCells: number;
   solved: boolean;
+  /** Cracked obsidian cells shattered during this move */
+  brokenCracked?: number[];
+  /** Remaining intact cracked obsidian cells after this move */
+  nextCracked?: number[];
 }
 
 /**
