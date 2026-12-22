@@ -410,17 +410,35 @@ static void generate_book(const Spec& spec, mt19937& rng, unordered_set<uint64_t
         }
 
         unordered_map<uint32_t, int> dist_no_bumper;
+        unordered_map<uint32_t, int> dist_frozen_bumper;
         if (spec.n_neutral > 0) {
             uint32_t snb = start & cmask;
-            queue<uint32_t> qnb;
-            dist_no_bumper[snb] = 0; qnb.push(snb);
-            while (!qnb.empty() && (int)dist_no_bumper.size() < 25000) {
-                uint32_t u = qnb.front(); qnb.pop();
-                int d = dist_no_bumper[u];
-                if (d >= max_needed) continue;
-                for (int dir = 0; dir < 4; ++dir) {
-                    uint32_t v = do_step(is_ice, w, n_colored, -1, colored_groups, walls, u, dir).next_state;
-                    if (v != u && !dist_no_bumper.count(v)) { dist_no_bumper[v] = d + 1; qnb.push(v); }
+            {
+                queue<uint32_t> qnb;
+                dist_no_bumper[snb] = 0; qnb.push(snb);
+                while (!qnb.empty() && (int)dist_no_bumper.size() < 25000) {
+                    uint32_t u = qnb.front(); qnb.pop();
+                    int d = dist_no_bumper[u];
+                    if (d >= max_needed) continue;
+                    for (int dir = 0; dir < 4; ++dir) {
+                        uint32_t v = do_step(is_ice, w, n_colored, -1, colored_groups, walls, u, dir).next_state;
+                        if (v != u && !dist_no_bumper.count(v)) { dist_no_bumper[v] = d + 1; qnb.push(v); }
+                    }
+                }
+            }
+            {
+                vector<uint8_t> frozen_walls = walls;
+                for (int i = n_colored; i < n_pawns; ++i) frozen_walls[spos[i]] = 1;
+                queue<uint32_t> qfb;
+                dist_frozen_bumper[snb] = 0; qfb.push(snb);
+                while (!qfb.empty() && (int)dist_frozen_bumper.size() < 25000) {
+                    uint32_t u = qfb.front(); qfb.pop();
+                    int d = dist_frozen_bumper[u];
+                    if (d >= max_needed) continue;
+                    for (int dir = 0; dir < 4; ++dir) {
+                        uint32_t v = do_step(is_ice, w, n_colored, -1, colored_groups, frozen_walls, u, dir).next_state;
+                        if (v != u && !dist_frozen_bumper.count(v)) { dist_frozen_bumper[v] = d + 1; qfb.push(v); }
+                    }
                 }
             }
         }
@@ -436,6 +454,8 @@ static void generate_book(const Spec& spec, mt19937& rng, unordered_set<uint64_t
                 if (spec.n_neutral > 0) {
                     auto itnb = dist_no_bumper.find(ck);
                     if (itnb != dist_no_bumper.end() && itnb->second <= d) continue;
+                    auto itfb = dist_frozen_bumper.find(ck);
+                    if (itfb != dist_frozen_bumper.end() && itfb->second <= d) continue;
                 }
 
                 vector<vector<uint32_t>> layers(d + 1);

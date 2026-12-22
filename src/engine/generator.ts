@@ -274,10 +274,14 @@ function isGreedySolvable(
 
 /**
  * Returns true if the colored pawns alone CANNOT reach goalKey in <= opt moves
- * when the neutral bumper(s) are removed (proving the neutral pawn is essential).
+ * under EITHER ablation:
+ *  1) removing the neutral bumper(s) completely, OR
+ *  2) freezing the neutral bumper(s) in place as static walls.
+ * Proves the neutral bumper is genuinely roving (neither redundant nor a disguised wall).
  */
 function isNeutralEssential(
   startColored: number[],
+  neutralStartPositions: number[],
   goalKey: number,
   coloredGroups: [number, number][],
   size: number,
@@ -298,26 +302,38 @@ function isNeutralEssential(
   const startKey = packArr(startColored, coloredGroups, bits, tmp);
   if (startKey === goalKey) return false;
 
-  const dist = new Map<number, number>([[startKey, 0]]);
-  const queue: number[] = [startKey];
-  let qh = 0;
-  const maxNodes = 18000;
+  const solvableWithinOpt = (testWalls: Uint8Array): boolean => {
+    const dist = new Map<number, number>([[startKey, 0]]);
+    const queue: number[] = [startKey];
+    let qh = 0;
+    const maxNodes = 18000;
 
-  while (qh < queue.length && dist.size < maxNodes) {
-    const u = queue[qh++];
-    const d = dist.get(u)!;
-    if (d >= opt) continue;
-    unpackArr(u, nColored, bits, cellMask, uArr);
-    for (let dir = 0; dir < 4; dir++) {
-      stepStateArr(uArr, nColored, size, walls, mode, dir, order, occ, nxt);
-      const v = packArr(nxt, coloredGroups, bits, tmp);
-      if (v === goalKey) return false;
-      if (!dist.has(v)) {
-        dist.set(v, d + 1);
-        queue.push(v);
+    while (qh < queue.length && dist.size < maxNodes) {
+      const u = queue[qh++];
+      const d = dist.get(u)!;
+      if (d >= opt) continue;
+      unpackArr(u, nColored, bits, cellMask, uArr);
+      for (let dir = 0; dir < 4; dir++) {
+        stepStateArr(uArr, nColored, size, testWalls, mode, dir, order, occ, nxt);
+        const v = packArr(nxt, coloredGroups, bits, tmp);
+        if (v === goalKey) return true;
+        if (!dist.has(v)) {
+          dist.set(v, d + 1);
+          queue.push(v);
+        }
       }
     }
+    return false;
+  };
+
+  if (solvableWithinOpt(walls)) return false;
+
+  const frozenWalls = walls.slice();
+  for (let i = 0; i < neutralStartPositions.length; i++) {
+    frozenWalls[neutralStartPositions[i]] = 1;
   }
+  if (solvableWithinOpt(frozenWalls)) return false;
+
   return true;
 }
 
@@ -593,6 +609,7 @@ export function generateCustomLevel(
       if (numNeutral > 0) {
         const essential = isNeutralEssential(
           startArr.slice(0, numPawns),
+          startArr.slice(numPawns),
           cand.gKey,
           coloredGroups,
           size,

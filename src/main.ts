@@ -54,6 +54,15 @@ interface KeyBindingsDisplay {
   moveDesc: string;
 }
 
+const CUSTOM_SESSION_KEY = 'shift-active-custom-v1';
+
+interface SavedCustomSession {
+  params: CustomGenParams;
+  puzzle: CustomGenResult;
+  counter: number;
+  best: LevelProgress | null;
+}
+
 class ShiftApp {
   private root: HTMLElement;
   private view: ViewMode = { kind: 'books' };
@@ -99,6 +108,129 @@ class ShiftApp {
     this.initTheme();
     this.bindKeyboard();
     this.bindGlobalSwipe();
+    window.addEventListener('popstate', () => {
+      this.cancelPendingGeneration();
+      this.settingsOpen = false;
+      this.restoreFromHash();
+    });
+    this.restoreFromHash();
+  }
+
+  private saveCustomSession(): void {
+    if (!this.customPuzzle) return;
+    try {
+      const payload: SavedCustomSession = {
+        params: this.customParams,
+        puzzle: this.customPuzzle,
+        counter: this.customCounter,
+        best: this.customBest,
+      };
+      sessionStorage.setItem(CUSTOM_SESSION_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  private loadCustomSession(): SavedCustomSession | null {
+    try {
+      const raw = sessionStorage.getItem(CUSTOM_SESSION_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as Partial<SavedCustomSession>;
+      if (!parsed || !parsed.puzzle || !parsed.puzzle.level || !parsed.params) return null;
+      return {
+        params: normalizeCustomParams(parsed.params),
+        puzzle: parsed.puzzle,
+        counter: typeof parsed.counter === 'number' && parsed.counter > 0 ? parsed.counter : 1,
+        best: parsed.best ?? null,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  private currentRouteHash(): string {
+    if (this.view.kind === 'play') {
+      return `#/book/${this.view.bookId}/level/${this.view.levelId}`;
+    }
+    if (this.view.kind === 'levels') {
+      return `#/book/${this.view.bookId}`;
+    }
+    if (this.view.kind === 'playCustom') {
+      return '#/custom/play';
+    }
+    if (this.activeTab === 'ice') return '#/ice';
+    if (this.activeTab === 'custom') return '#/custom';
+    return '#/';
+  }
+
+  private syncUrl(mode: 'push' | 'replace' = 'replace'): void {
+    const target = this.currentRouteHash();
+    if (window.location.hash === target) return;
+    try {
+      if (mode === 'push') {
+        window.history.pushState(null, '', target);
+      } else {
+        window.history.replaceState(null, '', target);
+      }
+    } catch {
+      // Ignore history API restrictions in non-standard contexts
+    }
+  }
+
+  private restoreFromHash(): void {
+    const hash = window.location.hash || '#/';
+    const playMatch = /^#\/book\/(\d+)\/level\/(\d+)$/.exec(hash);
+    if (playMatch) {
+      const bookId = Number(playMatch[1]);
+      const levelId = Number(playMatch[2]);
+      const book = allBooks.find((b) => b.id === bookId);
+      if (book && book.levels.some((l) => l.id === levelId)) {
+        this.startLevel(bookId, levelId, 'none');
+        return;
+      }
+    }
+
+    const bookMatch = /^#\/book\/(\d+)$/.exec(hash);
+    if (bookMatch) {
+      const bookId = Number(bookMatch[1]);
+      if (allBooks.some((b) => b.id === bookId)) {
+        this.view = { kind: 'levels', bookId };
+        this.render();
+        return;
+      }
+    }
+
+    if (hash === '#/custom/play') {
+      const saved = this.loadCustomSession();
+      if (saved) {
+        this.customParams = saved.params;
+        this.customPuzzle = saved.puzzle;
+        this.customCounter = saved.counter;
+        this.customBest = saved.best;
+        this.view = { kind: 'playCustom' };
+        this.history = [createInitialPawns(saved.puzzle.level)];
+        this.historyIndex = 0;
+        this.solvedThisRun = false;
+        this.lastWinTier = 'none';
+        this.lastWinNewBest = false;
+        this.render();
+        return;
+      }
+      this.activeTab = 'custom';
+      this.view = { kind: 'books' };
+      this.syncUrl('replace');
+      this.render();
+      return;
+    }
+
+    if (hash === '#/ice') {
+      this.activeTab = 'ice';
+    } else if (hash === '#/custom') {
+      this.activeTab = 'custom';
+    } else {
+      this.activeTab = 'classic';
+    }
+    this.view = { kind: 'books' };
     this.render();
   }
 
@@ -276,7 +408,7 @@ class ShiftApp {
     this.customGenerating = false;
   }
 
-  private startLevel(bookId: number, levelId: number): void {
+  private startLevel(bookId: number, levelId: number, historyMode: 'push' | 'replace' | 'none' = 'push'): void {
     this.clearWinTimer();
     this.settingsOpen = false;
     this.lastPlayedLevelByBook.set(bookId, levelId);
@@ -287,10 +419,11 @@ class ShiftApp {
     this.solvedThisRun = false;
     this.lastWinTier = 'none';
     this.lastWinNewBest = false;
+    if (historyMode !== 'none') this.syncUrl(historyMode);
     this.render();
   }
 
-  private startCustomPuzzle(result: CustomGenResult): void {
+  private startCustomPuzzle(result: CustomGenResult, historyMode: 'push' | 'replace' = 'push'): void {
     this.clearWinTimer();
     this.settingsOpen = false;
     this.customPuzzle = result;
@@ -303,6 +436,8 @@ class ShiftApp {
     this.solvedThisRun = false;
     this.lastWinTier = 'none';
     this.lastWinNewBest = false;
+    this.saveCustomSession();
+    this.syncUrl(historyMode);
     this.render();
   }
 
@@ -317,7 +452,7 @@ class ShiftApp {
         if (requestId !== this.genRequestId) return;
         this.customGenerating = false;
         if (result) {
-          this.startCustomPuzzle(result);
+          this.startCustomPuzzle(result, this.view.kind === 'playCustom' ? 'replace' : 'push');
         } else {
           this.customError = error ?? 'Could not generate a puzzle.';
           this.render();
@@ -331,7 +466,7 @@ class ShiftApp {
           this.customGenerating = false;
           try {
             const result = generateCustomLevel(this.customParams);
-            this.startCustomPuzzle(result);
+            this.startCustomPuzzle(result, this.view.kind === 'playCustom' ? 'replace' : 'push');
           } catch (err) {
             this.customError = err instanceof Error ? err.message : 'Could not generate a puzzle.';
             this.render();
@@ -363,7 +498,7 @@ class ShiftApp {
       this.customGenerating = false;
       try {
         const result = generateCustomLevel(this.customParams);
-        this.startCustomPuzzle(result);
+        this.startCustomPuzzle(result, this.view.kind === 'playCustom' ? 'replace' : 'push');
       } catch (err) {
         this.customError = err instanceof Error ? err.message : 'Could not generate a puzzle.';
         this.render();
@@ -417,6 +552,7 @@ class ShiftApp {
           isNewBest = true;
         }
       }
+      this.saveCustomSession();
     }
 
     this.solvedThisRun = true;
@@ -534,11 +670,12 @@ class ShiftApp {
     const modeBooks = this.getBooksForMode(book.mode);
     const bookIdx = modeBooks.findIndex((b) => b.id === book.id);
     if (this.view.levelId < book.levels.length) {
-      this.startLevel(this.view.bookId, this.view.levelId + 1);
+      this.startLevel(this.view.bookId, this.view.levelId + 1, 'replace');
     } else if (bookIdx >= 0 && bookIdx + 1 < modeBooks.length) {
-      this.startLevel(modeBooks[bookIdx + 1].id, 1);
+      this.startLevel(modeBooks[bookIdx + 1].id, 1, 'replace');
     } else {
       this.view = { kind: 'levels', bookId: this.view.bookId };
+      this.syncUrl('replace');
       this.render();
     }
   }
@@ -654,14 +791,17 @@ class ShiftApp {
         }
         if (this.view.kind === 'play') {
           this.view = { kind: 'levels', bookId: this.view.bookId };
+          this.syncUrl('replace');
           this.render();
         } else if (this.view.kind === 'playCustom') {
           this.cancelPendingGeneration();
           this.activeTab = 'custom';
           this.view = { kind: 'books' };
+          this.syncUrl('replace');
           this.render();
         } else if (this.view.kind === 'levels') {
           this.view = { kind: 'books' };
+          this.syncUrl('replace');
           this.render();
         }
         return;
@@ -706,14 +846,14 @@ class ShiftApp {
 
       if (e.key === '[') {
         if (this.view.kind === 'play' && this.view.levelId > 1) {
-          this.startLevel(this.view.bookId, this.view.levelId - 1);
+          this.startLevel(this.view.bookId, this.view.levelId - 1, 'replace');
         }
         return;
       }
       if (e.key === ']') {
         if (this.view.kind === 'play') {
           const book = this.getBook(this.view.bookId);
-          if (this.view.levelId < book.levels.length) this.startLevel(this.view.bookId, this.view.levelId + 1);
+          if (this.view.levelId < book.levels.length) this.startLevel(this.view.bookId, this.view.levelId + 1, 'replace');
         } else if (this.view.kind === 'playCustom') {
           this.requestCustomPuzzle();
         }
@@ -1142,6 +1282,7 @@ class ShiftApp {
           this.cancelPendingGeneration();
           this.activeTab = nextTab;
           this.customError = null;
+          this.syncUrl('replace');
           this.render();
         }
       });
@@ -1156,6 +1297,7 @@ class ShiftApp {
         btn.addEventListener('click', () => {
           this.cancelPendingGeneration();
           this.view = { kind: 'levels', bookId: Number(btn.dataset.openBook) };
+          this.syncUrl('push');
           this.render();
         });
       });
@@ -1269,11 +1411,12 @@ class ShiftApp {
     this.bindSettingsControls();
     this.root.querySelector('[data-go-books]')?.addEventListener('click', () => {
       this.view = { kind: 'books' };
+      this.syncUrl('replace');
       this.render();
     });
     this.root.querySelectorAll<HTMLButtonElement>('[data-play-level]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        this.startLevel(book.id, Number(btn.dataset.playLevel));
+        this.startLevel(book.id, Number(btn.dataset.playLevel), 'push');
       });
     });
 
@@ -1386,13 +1529,14 @@ class ShiftApp {
 
     this.root.querySelector('[data-go-levels]')?.addEventListener('click', () => {
       this.view = { kind: 'levels', bookId };
+      this.syncUrl('replace');
       this.render();
     });
     this.root.querySelector('[data-prev-level]')?.addEventListener('click', () => {
-      if (levelId > 1) this.startLevel(bookId, levelId - 1);
+      if (levelId > 1) this.startLevel(bookId, levelId - 1, 'replace');
     });
     this.root.querySelector('[data-next-level]')?.addEventListener('click', () => {
-      if (levelId < book.levels.length) this.startLevel(bookId, levelId + 1);
+      if (levelId < book.levels.length) this.startLevel(bookId, levelId + 1, 'replace');
     });
 
     this.updatePlayHud();
@@ -1436,6 +1580,7 @@ class ShiftApp {
       this.cancelPendingGeneration();
       this.activeTab = 'custom';
       this.view = { kind: 'books' };
+      this.syncUrl('replace');
       this.render();
     });
     this.root.querySelector('[data-custom-reroll]')?.addEventListener('click', () => {

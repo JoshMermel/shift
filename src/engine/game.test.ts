@@ -198,6 +198,52 @@ describe('SHIFT Ice campaign (8 books · 800 levels)', () => {
       expect(isSolved(lv, pawns)).toBe(true);
     }
   });
+
+  it('every Classic & Ice Neutral Bumper level fails both removal and static-wall freeze ablations', () => {
+    const checkRoving = (book: (typeof classicCampaign.books)[number], mode: 'classic' | 'ice') => {
+      for (const lv of book.levels) {
+        const coloredOnly = lv.pawns.filter(([c]) => c >= 0);
+        const neutralPos = lv.pawns.filter(([c]) => c < 0).map(([, p]) => p);
+        expect(neutralPos.length).toBeGreaterThan(0);
+
+        const solvableWithinOpt = (walls: number[]): boolean => {
+          const testLv = { ...lv, walls, pawns: coloredOnly };
+          const start = createInitialPawns(testLv);
+          if (isSolved(testLv, start)) return true;
+          const pack = (ps: typeof start) => ps[0].pos | (ps[1].pos << 5) | (ps[2].pos << 10);
+          const dist = new Map<number, number>([[pack(start), 0]]);
+          const q: (typeof start)[] = [start];
+          let qh = 0;
+          while (qh < q.length) {
+            const cur = q[qh++];
+            const d = dist.get(pack(cur))!;
+            if (d >= lv.opt) continue;
+            for (const dir of ['U', 'D', 'L', 'R'] as Direction[]) {
+              const out = stepLevel(testLv, cur, dir, mode);
+              if (!out.changed) continue;
+              if (out.solved) return true;
+              const k = pack(out.nextPawns);
+              if (!dist.has(k)) {
+                dist.set(k, d + 1);
+                q.push(out.nextPawns);
+              }
+            }
+          }
+          return false;
+        };
+
+        // 1. Removing neutral bumper must not allow solving in <= opt moves
+        expect(solvableWithinOpt(lv.walls)).toBe(false);
+        // 2. Freezing neutral bumper as a static wall must not allow solving in <= opt moves
+        expect(solvableWithinOpt([...lv.walls, ...neutralPos])).toBe(false);
+      }
+    };
+
+    const classicNeutral = classicCampaign.books.find((b) => b.id === 9)!;
+    const iceNeutral = iceCampaign.books.find((b) => b.id === 107)!;
+    checkRoving(classicNeutral, 'classic');
+    checkRoving(iceNeutral, 'ice');
+  });
 });
 
 describe('On-the-fly custom level generator', () => {
