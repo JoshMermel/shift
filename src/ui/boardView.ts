@@ -9,11 +9,11 @@ const BUMP_OFFSET: Record<Direction, [number, number]> = {
   R: [7, 0],
 };
 
-const HINT_ARROW: Record<Direction, string> = {
-  U: '↑',
-  D: '↓',
-  L: '←',
-  R: '→',
+const HINT_ANGLE: Record<Direction, number> = {
+  R: 0,
+  D: 90,
+  L: 180,
+  U: -90,
 };
 
 /**
@@ -228,7 +228,14 @@ export class BoardView {
 
   showHint(dir: Direction): void {
     this.clearHint();
-    this.hintOverlay.textContent = HINT_ARROW[dir];
+    const angle = HINT_ANGLE[dir];
+    this.hintOverlay.innerHTML = `
+      <div class="hint-badge" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="38" height="38" style="transform: rotate(${angle}deg)">
+          <path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </div>
+    `;
     this.hintOverlay.classList.add('visible');
     this.hintTimer = window.setTimeout(() => {
       this.hintOverlay.classList.remove('visible');
