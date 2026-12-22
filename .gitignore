@@ -1,0 +1,8 @@
+node_modules/
+dist/
+tools/gen_packs
+tools/gen_ice_packs
+tools/gen_new_books
+tools/gen_linked_books
+.DS_Store
+*.log
