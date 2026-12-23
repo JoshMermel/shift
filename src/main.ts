@@ -1,7 +1,9 @@
 import rawCavesCampaign from './data/books.json';
 import rawDesertCampaign from './data/desert_books.json';
+import rawFactoryCampaign from './data/factory_books.json';
 import rawForestCampaign from './data/forest_books.json';
 import rawIceCampaign from './data/ice_books.json';
+import rawMinesCampaign from './data/mines_books.json';
 import rawSpaceCampaign from './data/space_books.json';
 import rawSwampCampaign from './data/swamp_books.json';
 import rawTempleCampaign from './data/temple_books.json';
@@ -51,6 +53,8 @@ const desertBooks: BookData[] = (rawDesertCampaign as unknown as CampaignData).b
 const spaceBooks: BookData[] = (rawSpaceCampaign as unknown as CampaignData).books;
 const swampBooks: BookData[] = (rawSwampCampaign as unknown as CampaignData).books;
 const tidePoolBooks: BookData[] = (rawTidePoolCampaign as unknown as CampaignData).books;
+const minesBooks: BookData[] = (rawMinesCampaign as unknown as CampaignData).books;
+const factoryBooks: BookData[] = (rawFactoryCampaign as unknown as CampaignData).books;
 const allBooks: BookData[] = [
   ...cavesBooks,
   ...iceBooks,
@@ -60,6 +64,8 @@ const allBooks: BookData[] = [
   ...spaceBooks,
   ...swampBooks,
   ...tidePoolBooks,
+  ...minesBooks,
+  ...factoryBooks,
 ];
 
 interface BiomeMeta {
@@ -118,6 +124,18 @@ const BIOMES: readonly BiomeMeta[] = [
     blurb: 'Water Currents & Riptide',
     rule: 'After each move, dots resting on a current drift 1 cell along its arrow.',
   },
+  {
+    id: 'mines',
+    name: 'Mines',
+    blurb: 'Pushable Boulders & Ice Quarry',
+    rule: 'Heavy boulders stay put like walls until a dot shoves them 1 cell.',
+  },
+  {
+    id: 'factory',
+    name: 'Factory',
+    blurb: 'Toggle Switches, Gates & Cryo Lab',
+    rule: 'Landing on a switch flips all gates open or closed (unless blocked by a dot).',
+  },
 ];
 
 function modeToDefaultBiome(mode: GameMode): Biome {
@@ -156,6 +174,8 @@ interface HistorySnapshot {
   pawns: PawnState[];
   cracked: number[];
   pads: number[];
+  boulders: number[];
+  gateOpen: boolean;
 }
 
 interface KeyBindingsDisplay {
@@ -370,6 +390,8 @@ class ShiftApp {
       '#/space': 'space',
       '#/swamp': 'swamp',
       '#/tidepool': 'tidepool',
+      '#/mines': 'mines',
+      '#/factory': 'factory',
     };
     if (hash === '#/custom') {
       this.openModal('custom');
@@ -504,6 +526,8 @@ class ShiftApp {
       pawns: createInitialPawns(level),
       cracked: level.cracked ? level.cracked.slice() : [],
       pads: level.pads ? level.pads.slice() : [],
+      boulders: level.boulders ? level.boulders.slice() : [],
+      gateOpen: false,
     };
   }
 
@@ -697,6 +721,14 @@ class ShiftApp {
     return this.history[this.historyIndex].pads;
   }
 
+  private currentBoulders(): number[] {
+    return this.history[this.historyIndex].boulders;
+  }
+
+  private currentGateOpen(): boolean {
+    return this.history[this.historyIndex].gateOpen;
+  }
+
   private completeSolve(level: LevelData, mode: GameMode, biomes: Biome[], extraDelayMs = 0): void {
     const moves = this.historyIndex;
     const tier = evaluateTier(moves, level.opt);
@@ -746,7 +778,9 @@ class ShiftApp {
     const pawns = this.currentPawns();
     const cracked = this.currentCracked();
     const pads = this.currentPads();
-    const outcome = stepLevel(ctx.level, pawns, dir, ctx.mode, cracked, pads);
+    const boulders = this.currentBoulders();
+    const gateOpen = this.currentGateOpen();
+    const outcome = stepLevel(ctx.level, pawns, dir, ctx.mode, cracked, pads, boulders, gateOpen);
     this.boardView?.clearHint();
 
     if (!outcome.changed) {
@@ -758,8 +792,16 @@ class ShiftApp {
 
     const nextCracked = outcome.nextCracked ?? cracked;
     const nextPads = outcome.nextPads ?? pads;
+    const nextBoulders = outcome.nextBoulders ?? boulders;
+    const nextGateOpen = outcome.nextGateOpen ?? gateOpen;
     this.history = this.history.slice(0, this.historyIndex + 1);
-    this.history.push({ pawns: outcome.nextPawns, cracked: nextCracked, pads: nextPads });
+    this.history.push({
+      pawns: outcome.nextPawns,
+      cracked: nextCracked,
+      pads: nextPads,
+      boulders: nextBoulders,
+      gateOpen: nextGateOpen,
+    });
     this.historyIndex++;
 
     // Tide Pool: two-beat swipe -> water current drift animation
@@ -792,23 +834,40 @@ class ShiftApp {
     if (outcome.sunkPads && outcome.sunkPads.length > 0) {
       this.boardView?.updatePads(nextPads, outcome.sunkPads);
     }
+    if (outcome.pushedBoulders && outcome.pushedBoulders.length > 0) {
+      this.boardView?.updateBoulders(nextBoulders);
+    }
+    if (outcome.gateToggled) {
+      this.boardView?.updateGates(nextGateOpen);
+    }
 
     if (outcome.solved) {
       if (outcome.brokenCracked && outcome.brokenCracked.length > 0) {
         sound.playShatter();
       } else if (outcome.sunkPads && outcome.sunkPads.length > 0) {
         sound.playSink();
+      } else if (outcome.pushedBoulders && outcome.pushedBoulders.length > 0) {
+        sound.playBoulderPush();
+      } else if (outcome.gateToggled) {
+        sound.playGateToggle(nextGateOpen);
       }
       this.completeSolve(ctx.level, ctx.mode, ctx.biomes);
     } else {
       const newlySeated = outcome.newlySeatedIds.length > 0;
       const shattered = Boolean(outcome.brokenCracked && outcome.brokenCracked.length > 0);
       const sunk = Boolean(outcome.sunkPads && outcome.sunkPads.length > 0);
+      const pushed = Boolean(outcome.pushedBoulders && outcome.pushedBoulders.length > 0);
       if (shattered) {
         sound.playShatter();
         haptics.shatter();
       } else if (sunk) {
         sound.playSink();
+        haptics.seated();
+      } else if (pushed) {
+        sound.playBoulderPush();
+        haptics.seated();
+      } else if (outcome.gateToggled) {
+        sound.playGateToggle(nextGateOpen);
         haptics.seated();
       } else {
         sound.playMove(this.historyIndex - 1, newlySeated, ctx.biomes);
@@ -833,6 +892,8 @@ class ShiftApp {
     this.boardView?.updatePawns(this.currentPawns(), [], null);
     this.boardView?.updateCracked(this.currentCracked());
     this.boardView?.updatePads(this.currentPads());
+    this.boardView?.updateBoulders(this.currentBoulders());
+    this.boardView?.updateGates(this.currentGateOpen());
     this.updatePlayHud();
   }
 
@@ -843,20 +904,25 @@ class ShiftApp {
     this.clearDriftTimer();
     const prevCracked = this.currentCracked();
     const prevPads = this.currentPads();
+    const prevGate = this.currentGateOpen();
     this.historyIndex++;
     const nextCracked = this.currentCracked();
     const nextPads = this.currentPads();
+    const nextGate = this.currentGateOpen();
     const broken = prevCracked.filter((c) => !nextCracked.includes(c));
     const sunk = prevPads.filter((p) => !nextPads.includes(p));
     this.boardView?.clearHint();
     this.boardView?.updatePawns(this.currentPawns(), [], null);
     this.boardView?.updateCracked(nextCracked, broken);
     this.boardView?.updatePads(nextPads, sunk);
+    this.boardView?.updateBoulders(this.currentBoulders());
+    this.boardView?.updateGates(nextGate);
     if (isSolved(ctx.level, this.currentPawns())) {
       this.completeSolve(ctx.level, ctx.mode, ctx.biomes);
     } else {
       if (broken.length > 0) sound.playShatter();
       else if (sunk.length > 0) sound.playSink();
+      else if (nextGate !== prevGate) sound.playGateToggle(nextGate);
       else sound.playMove(this.historyIndex - 1, false, ctx.biomes);
       this.updatePlayHud();
     }
@@ -876,6 +942,8 @@ class ShiftApp {
     this.boardView?.updatePawns(this.currentPawns(), [], null);
     this.boardView?.updateCracked(this.currentCracked());
     this.boardView?.updatePads(this.currentPads());
+    this.boardView?.updateBoulders(this.currentBoulders());
+    this.boardView?.updateGates(this.currentGateOpen());
     this.updatePlayHud();
   }
 
@@ -894,7 +962,9 @@ class ShiftApp {
         ctx.mode,
         80000,
         this.currentCracked(),
-        this.currentPads()
+        this.currentPads(),
+        this.currentBoulders(),
+        this.currentGateOpen()
       );
     }
     this.hintBusy = false;
@@ -1829,6 +1899,8 @@ class ShiftApp {
       const hasCracked = Boolean(level.cracked && level.cracked.length > 0);
       const hasPads = Boolean(level.pads && level.pads.length > 0);
       const hasCurrents = Boolean(level.currents && level.currents.length > 0);
+      const hasBoulders = Boolean(level.boulders && level.boulders.length > 0);
+      const hasGates = Boolean(level.gates && level.gates.length > 0);
       if (hasNeutral) {
         ruleNote = book.mode === 'ice' ? 'Dots slide · ○ has no goal' : '○ has no goal';
       } else if (hasLinks) {
@@ -1839,6 +1911,10 @@ class ShiftApp {
         ruleNote = book.mode === 'ice' ? 'Dots slide · pads sink when left' : 'Lily pads sink when left';
       } else if (hasCurrents) {
         ruleNote = book.mode === 'ice' ? 'Dots slide · currents drift 1 cell' : 'Currents drift resting dots 1 cell';
+      } else if (hasBoulders) {
+        ruleNote = book.mode === 'ice' ? 'Dots slide · shove boulders 1 cell' : 'Push boulders 1 cell into open space';
+      } else if (hasGates) {
+        ruleNote = book.mode === 'ice' ? 'Dots slide · switches flip gates' : 'Switches flip gates open or closed';
       } else if (book.mode === 'ice') {
         ruleNote = 'Dots slide to walls';
       }
@@ -1919,7 +1995,9 @@ class ShiftApp {
       ctx.mode,
       ctx.biomes,
       this.currentCracked(),
-      this.currentPads()
+      this.currentPads(),
+      this.currentBoulders(),
+      this.currentGateOpen()
     );
     mount.appendChild(this.boardView.root);
 

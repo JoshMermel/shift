@@ -1,6 +1,16 @@
 export type Direction = 'U' | 'D' | 'L' | 'R';
 export type GameMode = 'classic' | 'ice';
-export type Biome = 'caves' | 'ice' | 'forest' | 'temple' | 'desert' | 'space' | 'swamp' | 'tidepool';
+export type Biome =
+  | 'caves'
+  | 'ice'
+  | 'forest'
+  | 'temple'
+  | 'desert'
+  | 'space'
+  | 'swamp'
+  | 'tidepool'
+  | 'mines'
+  | 'factory';
 
 export interface LevelData {
   id: number;
@@ -14,6 +24,12 @@ export interface LevelData {
   pads?: number[];
   /** Optional water current tiles [cellIndex, dir] that drift any resting dot 1 cell after each move */
   currents?: [number, Direction][];
+  /** Optional pushable stone boulders (Mines: act as walls unless shoved 1 cell by a dot) */
+  boulders?: number[];
+  /** Optional toggle switch tiles (Factory: landing on one flips all gates if no dot is inside a gate) */
+  switches?: number[];
+  /** Optional mechanical gate tiles (Factory: start closed as walls, toggle open/closed via switches) */
+  gates?: number[];
   /** Each entry is [colorIndex, cellIndex]; colorIndex -1 = neutral dot */
   pawns: [number, number][];
   /** Each entry is [colorIndex, cellIndex] */
@@ -66,6 +82,14 @@ export interface StepOutcome {
   midPawns?: PawnState[];
   /** Pawn IDs that drifted along a water current during this move */
   driftedIds?: number[];
+  /** Updated boulder positions after a Mines move */
+  nextBoulders?: number[];
+  /** Indices of boulders shoved during this move */
+  pushedBoulders?: number[];
+  /** Updated Factory gate state (true = open, false = closed) */
+  nextGateOpen?: boolean;
+  /** Whether Factory gates flipped on this move */
+  gateToggled?: boolean;
 }
 
 /**

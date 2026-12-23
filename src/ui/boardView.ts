@@ -32,8 +32,11 @@ export class BoardView {
   private pawnsLayer: HTMLDivElement;
   private hintOverlay: HTMLDivElement;
   private pawnEls = new Map<number, HTMLDivElement>();
+  private boulderEls: HTMLDivElement[] = [];
   private crackedEls = new Map<number, HTMLDivElement>();
   private padEls = new Map<number, HTMLDivElement>();
+  private gateEls: HTMLDivElement[] = [];
+  private switchEls: HTMLDivElement[] = [];
   private linkRefs: LinkBarRef[] = [];
   private level: LevelData | null = null;
   private mode: GameMode = 'classic';
@@ -67,7 +70,9 @@ export class BoardView {
     mode: GameMode = 'classic',
     biomes: Biome | Biome[] = mode === 'ice' ? 'ice' : 'caves',
     intactCracked?: number[],
-    intactPads?: number[]
+    intactPads?: number[],
+    boulders?: number[],
+    gateOpen = false
   ): void {
     this.level = level;
     this.mode = mode;
@@ -88,17 +93,23 @@ export class BoardView {
     this.root.classList.toggle('biome-space', primaryBiome === 'space');
     this.root.classList.toggle('biome-swamp', primaryBiome === 'swamp');
     this.root.classList.toggle('biome-tidepool', primaryBiome === 'tidepool');
+    this.root.classList.toggle('biome-mines', primaryBiome === 'mines');
+    this.root.classList.toggle('biome-factory', primaryBiome === 'factory');
     this.root.classList.toggle('grid-large', size >= 7);
 
     this.gridEl.innerHTML = '';
     this.crackedEls.clear();
     this.padEls.clear();
+    this.gateEls = [];
+    this.switchEls = [];
     const wallSet = new Set(level.walls);
     const allCrackedSet = new Set(level.cracked ?? []);
     const intactSet = new Set(intactCracked ?? level.cracked ?? []);
     const allPadsSet = new Set(level.pads ?? []);
     const intactPadSet = new Set(intactPads ?? level.pads ?? []);
     const currentByPos = new Map<number, Direction>(level.currents ?? []);
+    const switchSet = new Set(level.switches ?? []);
+    const gateSet = new Set(level.gates ?? []);
     const goalColorByPos = new Map<number, number>();
     for (const [col, pos] of level.goals) {
       goalColorByPos.set(pos, col);
@@ -186,11 +197,46 @@ export class BoardView {
         cell.appendChild(currEl);
       }
 
+      if (switchSet.has(pos)) {
+        const swEl = document.createElement('div');
+        swEl.className = 'switch-tile';
+        if (gateOpen) swEl.classList.add('is-open');
+        swEl.innerHTML = `
+          <svg viewBox="0 0 40 40" class="switch-svg" aria-hidden="true">
+            <polygon points="20,5 35,20 20,35 5,20" class="switch-diamond" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" />
+            <circle cx="20" cy="20" r="5" class="switch-core" />
+          </svg>
+        `;
+        cell.appendChild(swEl);
+        this.switchEls.push(swEl);
+      }
+
+      if (gateSet.has(pos)) {
+        const gateEl = document.createElement('div');
+        gateEl.className = 'gate-tile';
+        if (gateOpen) gateEl.classList.add('is-open');
+        gateEl.innerHTML = `
+          <div class="gate-frame" aria-hidden="true">
+            <svg viewBox="0 0 40 40" class="gate-frame-svg">
+              <path d="M4 12 V4 H12 M28 4 H36 V12 M36 28 V36 H28 M12 36 H4 V28" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </div>
+          <div class="gate-bar" aria-hidden="true">
+            <svg viewBox="0 0 40 40" class="gate-bar-svg">
+              <path d="M-4 14 L14 -4 M-4 28 L28 -4 M-4 42 L42 -4 M10 42 L42 10 M24 42 L42 24" fill="none" stroke="currentColor" stroke-width="4.5" />
+            </svg>
+          </div>
+        `;
+        cell.appendChild(gateEl);
+        this.gateEls.push(gateEl);
+      }
+
       this.gridEl.appendChild(cell);
     }
 
     this.pawnsLayer.innerHTML = '';
     this.pawnEls.clear();
+    this.boulderEls = [];
     this.linkRefs = [];
 
     if (level.links && level.links.length > 0) {
@@ -251,8 +297,26 @@ export class BoardView {
       this.pawnEls.set(p.id, el);
     }
 
+    const initBoulders = boulders ?? level.boulders ?? [];
+    for (let bi = 0; bi < initBoulders.length; bi++) {
+      const slot = document.createElement('div');
+      slot.className = 'boulder-slot';
+      const block = document.createElement('div');
+      block.className = 'boulder-block';
+      block.innerHTML = `
+        <svg viewBox="0 0 40 40" class="boulder-svg" aria-hidden="true">
+          <rect x="6" y="6" width="28" height="28" rx="3" fill="none" stroke="currentColor" stroke-width="2.4" />
+          <path d="M10 10 L30 30 M30 10 L10 30" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" opacity="0.65" />
+        </svg>
+      `;
+      slot.appendChild(block);
+      this.pawnsLayer.appendChild(slot);
+      this.boulderEls.push(slot);
+    }
+
     this.pawnsLayer.classList.add('no-anim');
     this.updatePawns(pawns, [], null);
+    this.updateBoulders(initBoulders);
     void this.pawnsLayer.offsetWidth;
     this.pawnsLayer.classList.remove('no-anim');
     this.setColorBlind(this.colorBlind);
@@ -352,6 +416,23 @@ export class BoardView {
         );
       }
     }
+  }
+
+  updateBoulders(boulders: number[]): void {
+    if (!this.level || this.boulderEls.length === 0) return;
+    const size = this.level.size;
+    for (let i = 0; i < this.boulderEls.length; i++) {
+      const pos = boulders[i];
+      if (pos === undefined) continue;
+      const el = this.boulderEls[i];
+      el.style.setProperty('--col', String(pos % size));
+      el.style.setProperty('--row', String(Math.floor(pos / size)));
+    }
+  }
+
+  updateGates(gateOpen: boolean): void {
+    for (const el of this.gateEls) el.classList.toggle('is-open', gateOpen);
+    for (const el of this.switchEls) el.classList.toggle('is-open', gateOpen);
   }
 
   showHint(dir: Direction): void {

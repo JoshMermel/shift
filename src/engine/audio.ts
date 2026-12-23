@@ -26,6 +26,8 @@ class SoundEngine {
   private readonly spaceHz = [523.25, 587.33, 659.25, 739.99, 783.99, 880.0, 987.77, 1046.5]; // C Lydian
   private readonly swampHz = [246.94, 293.66, 329.63, 369.99, 392.0, 440.0, 493.88, 587.33]; // E Dorian
   private readonly tideHz = [349.23, 392.0, 440.0, 523.25, 587.33, 698.46, 783.99, 880.0]; // F maj pent
+  private readonly minesHz = [196.0, 233.08, 261.63, 293.66, 349.23, 392.0, 466.16, 523.25]; // G min pent
+  private readonly factoryHz = [293.66, 349.23, 392.0, 440.0, 523.25, 587.33, 698.46, 783.99]; // D min pent
 
   setMuted(muted: boolean): void {
     this.muted = muted;
@@ -326,6 +328,41 @@ class SoundEngine {
     this.tone(hz * 3.01, startOffset, duration * 0.25, 0.014 * vol, 'triangle', 0.003);
   }
 
+  /** Mines: Warm earthy bass pizzicato + crisp pickaxe stone clack */
+  private playMinesPluck(hz: number, startOffset: number, duration = 0.22, vol = 1): void {
+    this.tone(hz, startOffset, duration, 0.1 * vol, 'triangle', 0.004);
+    this.tone(hz * 2, startOffset, 0.07, 0.024 * vol, 'sine', 0.003);
+    this.noiseBurst(startOffset, 0.022, 1300, 2.0, 0.025 * vol);
+  }
+
+  /** Factory: Crisp warm retro synth pluck (filtered square/saw pulse) */
+  private playFactorySynth(hz: number, startOffset: number, duration = 0.22, vol = 1): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime + startOffset;
+
+    const osc = ctx.createOscillator();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(hz, now);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(hz * 5.2, now);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(380, hz * 1.3), now + Math.min(0.14, duration * 0.7));
+    filter.Q.setValueAtTime(1.8, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.055 * vol, now + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  }
+
   private normalizeBiomes(biomes: Biome | Biome[]): Biome[] {
     return Array.isArray(biomes) ? (biomes.length > 0 ? biomes : ['caves']) : [biomes];
   }
@@ -339,8 +376,25 @@ class SoundEngine {
     const hasSpace = list.includes('space');
     const hasSwamp = list.includes('swamp');
     const hasTide = list.includes('tidepool');
+    const hasMines = list.includes('mines');
+    const hasFactory = list.includes('factory');
 
     // Cross-biome duets
+    if (hasIce && hasMines) {
+      const hz = this.minesHz[moveIndex % this.minesHz.length];
+      this.playMinesPluck(hz, 0, 0.22, 0.85);
+      this.tone(hz * 4, 0, 0.05, 0.018, 'sine', 0.003);
+      if (newlySeated) this.playIceNote(hz * 2, 0.025, 0.28, 0.65);
+      return;
+    }
+
+    if (hasIce && hasFactory) {
+      const hz = this.factoryHz[moveIndex % this.factoryHz.length];
+      this.playFactorySynth(hz, 0, 0.22, 0.8);
+      this.playIceNote(hz * 2, 0.01, 0.2, 0.45);
+      if (newlySeated) this.playFactorySynth(hz * 1.5, 0.03, 0.28, 0.7);
+      return;
+    }
     if (hasIce && hasSwamp) {
       const hz = this.swampHz[moveIndex % this.swampHz.length];
       this.playSwampWood(hz, 0, 0.22, 0.85);
@@ -473,6 +527,20 @@ class SoundEngine {
       return;
     }
 
+    if (hasMines) {
+      const hz = this.minesHz[moveIndex % this.minesHz.length];
+      this.playMinesPluck(hz, 0, 0.24, 1.0);
+      if (newlySeated) this.playMinesPluck(hz * 1.5, 0.03, 0.28, 0.75);
+      return;
+    }
+
+    if (hasFactory) {
+      const hz = this.factoryHz[moveIndex % this.factoryHz.length];
+      this.playFactorySynth(hz, 0, 0.22, 1.0);
+      if (newlySeated) this.playFactorySynth(hz * 1.5, 0.03, 0.28, 0.75);
+      return;
+    }
+
     // Caves: warm A-minor marimba
     const hz = this.cavesHz[moveIndex % this.cavesHz.length];
     this.tone(hz, 0, 0.16, 0.09, 'sine');
@@ -516,10 +584,25 @@ class SoundEngine {
     this.playSteelPan(698.46, 0.015, 0.18, 0.52);
   }
 
+  /** Mines: Heavy grinding stone shove thud */
+  playBoulderPush(): void {
+    this.playDrumHit(92, 0, 0.19, 1.05);
+    this.noiseBurst(0, 0.11, 650, 1.3, 0.055, 'bandpass');
+  }
+
+  /** Factory: Crisp mechanical relay click & chime */
+  playGateToggle(opened: boolean): void {
+    this.noiseBurst(0, 0.03, 2400, 2.0, 0.04, 'bandpass');
+    this.playFactorySynth(opened ? 587.33 : 392.0, 0, 0.16, 0.85);
+    this.playFactorySynth(opened ? 880.0 : 293.66, 0.045, 0.18, 0.7);
+  }
+
   playBlocked(biomes: Biome | Biome[] = 'caves'): void {
     const list = this.normalizeBiomes(biomes);
-    if (list.includes('temple')) {
+    if (list.includes('temple') || list.includes('mines')) {
       this.playDrumHit(82, 0, 0.11, 0.65);
+    } else if (list.includes('factory')) {
+      this.playFactorySynth(146.83, 0, 0.09, 0.65);
     } else if (list.includes('desert')) {
       this.playDrumHit(140, 0, 0.08, 0.5);
     } else if (list.includes('forest')) {
@@ -549,6 +632,10 @@ class SoundEngine {
       this.playSwampWood(293.66, 0, 0.13, 0.6);
     } else if (list.includes('tidepool')) {
       this.playSteelPan(392, 0, 0.15, 0.55);
+    } else if (list.includes('mines')) {
+      this.playMinesPluck(196, 0, 0.13, 0.6);
+    } else if (list.includes('factory')) {
+      this.playFactorySynth(293.66, 0, 0.12, 0.55);
     } else {
       this.tone(329.63, 0, 0.1, 0.055, 'sine');
     }
@@ -563,6 +650,26 @@ class SoundEngine {
     const hasSpace = list.includes('space');
     const hasSwamp = list.includes('swamp');
     const hasTide = list.includes('tidepool');
+    const hasMines = list.includes('mines');
+    const hasFactory = list.includes('factory');
+
+    if (hasIce && hasMines) {
+      const notes = isPerfect ? [196.0, 261.63, 293.66, 392.0, 523.25] : [196.0, 261.63, 293.66, 392.0];
+      notes.forEach((hz, i) => {
+        this.playMinesPluck(hz, i * 0.07, 0.36, 0.85);
+        this.playIceNote(hz * 2, i * 0.07 + 0.02, 0.32, 0.55);
+      });
+      return;
+    }
+
+    if (hasIce && hasFactory) {
+      const notes = isPerfect ? [293.66, 392.0, 440.0, 587.33, 783.99] : [293.66, 392.0, 440.0, 587.33];
+      notes.forEach((hz, i) => {
+        this.playFactorySynth(hz, i * 0.068, 0.36, 0.8);
+        this.playIceNote(hz * 2, i * 0.068 + 0.02, 0.32, 0.5);
+      });
+      return;
+    }
 
     if (hasIce && hasSwamp) {
       const notes = isPerfect ? [329.63, 392.0, 493.88, 659.25, 783.99] : [329.63, 392.0, 493.88, 659.25];
@@ -685,6 +792,18 @@ class SoundEngine {
       const notes = isPerfect ? [349.23, 440.0, 523.25, 698.46, 880.0] : [349.23, 440.0, 523.25, 698.46];
       notes.forEach((hz, i) => this.playSteelPan(hz, i * 0.07, 0.48, isPerfect ? 1.05 : 0.92));
       this.noiseBurst(0.02, 0.18, 1500, 2.0, 0.018, 'bandpass');
+      return;
+    }
+
+    if (hasMines) {
+      const notes = isPerfect ? [196.0, 261.63, 293.66, 392.0, 523.25] : [196.0, 261.63, 293.66, 392.0];
+      notes.forEach((hz, i) => this.playMinesPluck(hz, i * 0.075, 0.42, isPerfect ? 1.05 : 0.92));
+      return;
+    }
+
+    if (hasFactory) {
+      const notes = isPerfect ? [293.66, 392.0, 440.0, 587.33, 783.99] : [293.66, 392.0, 440.0, 587.33];
+      notes.forEach((hz, i) => this.playFactorySynth(hz, i * 0.068, 0.42, isPerfect ? 1.0 : 0.9));
       return;
     }
 
