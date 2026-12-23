@@ -1,10 +1,6 @@
 node_modules/
 dist/
-tools/gen_packs
-tools/gen_ice_packs
-tools/gen_new_books
-tools/gen_linked_books
-tools/gen_biome_books
-tools/gen_expansion_books
+tools/gen_*
+!tools/*.cpp
 .DS_Store
 *.log

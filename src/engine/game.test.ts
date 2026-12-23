@@ -329,7 +329,174 @@ describe('On-the-fly custom level generator', () => {
     expect(p.numColors).toBe(4);
     expect(p.numNeutral).toBe(0);
     expect(p.exactLength).toBe(24);
+    expect(p.vines).toBe(false);
+    expect(p.cracked).toBe(false);
+    expect(p.pads).toBe(false);
+    expect(p.currents).toBe(false);
+    expect(p.boulder).toBe(false);
+
+    // Gimmicks auto-disable on 3x3
+    const p3 = normalizeCustomParams({
+      mode: 'classic',
+      size: 3,
+      numPawns: 2,
+      numColors: 2,
+      numNeutral: 0,
+      lengthPreset: 'short',
+      exactLength: 5,
+      vines: true,
+      cracked: true,
+    });
+    expect(p3.vines).toBe(false);
+    expect(p3.cracked).toBe(false);
+
+    // Vines requires >= 2 colored dots and stays compatible with Bricks
+    const pVines = normalizeCustomParams({
+      mode: 'classic',
+      size: 4,
+      numPawns: 1,
+      numColors: 1,
+      numNeutral: 0,
+      lengthPreset: 'medium',
+      exactLength: 8,
+      vines: true,
+      cracked: true,
+    });
+    expect(pVines.vines).toBe(true);
+    expect(pVines.cracked).toBe(true);
+    expect(pVines.numPawns).toBe(2);
+
+    // 6x6 + Boulder clamps total pawns to 4 so 5 entities fit cleanly in 30 bits
+    const p6Boulder = normalizeCustomParams({
+      mode: 'ice',
+      size: 6,
+      numPawns: 5,
+      numColors: 5,
+      numNeutral: 2,
+      lengthPreset: 'medium',
+      exactLength: 8,
+      boulder: true,
+      currents: true,
+      pads: true, // incompatible with boulder/currents
+    });
+    expect(p6Boulder.boulder).toBe(true);
+    expect(p6Boulder.currents).toBe(true);
+    expect(p6Boulder.pads).toBe(false);
+    expect(p6Boulder.numPawns + p6Boulder.numNeutral).toBeLessThanOrEqual(4);
   });
+
+  const gimmickCases: { name: string; params: CustomGenParams }[] = [
+    {
+      name: 'Classic 4x4 Vines (Forest)',
+      params: { mode: 'classic', size: 4, numPawns: 3, numColors: 3, numNeutral: 0, lengthPreset: 'medium', exactLength: 8, vines: true },
+    },
+    {
+      name: 'Classic 4x4 Bricks 1-Color (Temple)',
+      params: { mode: 'classic', size: 4, numPawns: 3, numColors: 1, numNeutral: 0, lengthPreset: 'medium', exactLength: 8, cracked: true },
+    },
+    {
+      name: 'Classic 4x4 Lily Pads (Swamp)',
+      params: { mode: 'classic', size: 4, numPawns: 3, numColors: 3, numNeutral: 0, lengthPreset: 'medium', exactLength: 8, pads: true },
+    },
+    {
+      name: 'Classic 4x4 Currents (Tide Pool)',
+      params: { mode: 'classic', size: 4, numPawns: 3, numColors: 3, numNeutral: 0, lengthPreset: 'medium', exactLength: 8, currents: true },
+    },
+    {
+      name: 'Classic 4x4 Boulder (Mines)',
+      params: { mode: 'classic', size: 4, numPawns: 3, numColors: 3, numNeutral: 0, lengthPreset: 'medium', exactLength: 8, boulder: true },
+    },
+    {
+      name: 'Hybrid Vines + Bricks (Overgrown Ruins)',
+      params: { mode: 'classic', size: 4, numPawns: 3, numColors: 3, numNeutral: 0, lengthPreset: 'medium', exactLength: 8, vines: true, cracked: true },
+    },
+    {
+      name: 'Hybrid Boulder + Currents (River Quarry)',
+      params: { mode: 'classic', size: 4, numPawns: 3, numColors: 3, numNeutral: 0, lengthPreset: 'medium', exactLength: 8, boulder: true, currents: true },
+    },
+    {
+      name: 'Hybrid Neutral ○ + Bricks (Dusty Ruins)',
+      params: { mode: 'classic', size: 4, numPawns: 2, numColors: 2, numNeutral: 1, lengthPreset: 'medium', exactLength: 8, cracked: true },
+    },
+    {
+      name: 'Ice 5x5 Lily Pads (Frozen Marsh)',
+      params: { mode: 'ice', size: 5, numPawns: 3, numColors: 3, numNeutral: 0, lengthPreset: 'medium', exactLength: 8, pads: true },
+    },
+    {
+      name: 'Ice 5x5 Boulder (Ice Quarry)',
+      params: { mode: 'ice', size: 5, numPawns: 3, numColors: 3, numNeutral: 0, lengthPreset: 'medium', exactLength: 8, boulder: true },
+    },
+    {
+      name: 'Ice 6x6 Currents + Neutral ○ (6-bit packing)',
+      params: { mode: 'ice', size: 6, numPawns: 3, numColors: 2, numNeutral: 1, lengthPreset: 'short', exactLength: 5, currents: true },
+    },
+  ];
+
+  for (const tc of gimmickCases) {
+    it(`generates valid exact-optimal gimmick puzzle: ${tc.name}`, () => {
+      const res = generateCustomLevel(tc.params, { seed: 777123, timeBudgetMs: 1000 });
+      const lv = res.level;
+      expect(lv.size).toBe(tc.params.size);
+      expect(lv.pawns).toHaveLength(tc.params.numPawns + tc.params.numNeutral);
+      expect(lv.goals).toHaveLength(tc.params.numPawns);
+      expect(lv.solution.length).toBe(lv.opt);
+      expect(res.biomes.length).toBeGreaterThan(0);
+
+      if (tc.params.pads) {
+        const padSet = new Set(lv.pads ?? []);
+        for (const [, pos] of lv.pawns) expect(padSet.has(pos)).toBe(false);
+      }
+
+      let pawns = createInitialPawns(lv);
+      let cracked = lv.cracked ? lv.cracked.slice() : [];
+      let pads = lv.pads ? lv.pads.slice() : [];
+      let boulders = lv.boulders ? lv.boulders.slice() : [];
+      let broke = 0;
+      let sunk = 0;
+      let drifted = 0;
+      let pushed = 0;
+      expect(isSolved(lv, pawns)).toBe(false);
+
+      for (let i = 0; i < lv.solution.length; i++) {
+        const out = stepLevel(lv, pawns, lv.solution[i] as Direction, res.mode, cracked, pads, boulders);
+        expect(out.changed).toBe(true);
+        if (out.brokenCracked) broke += out.brokenCracked.length;
+        if (out.sunkPads) sunk += out.sunkPads.length;
+        if (out.driftedIds && out.driftedIds.length > 0) drifted++;
+        if (out.pushedBoulders) pushed += out.pushedBoulders.length;
+        pawns = out.nextPawns;
+        cracked = out.nextCracked ?? cracked;
+        pads = out.nextPads ?? pads;
+        boulders = out.nextBoulders ?? boulders;
+        if (i < lv.solution.length - 1) expect(out.solved).toBe(false);
+        else expect(out.solved).toBe(true);
+      }
+
+      if (tc.params.cracked) expect(broke).toBeGreaterThan(0);
+      if (tc.params.pads) expect(sunk).toBeGreaterThan(0);
+      if (tc.params.currents) expect(drifted).toBeGreaterThan(0);
+      if (tc.params.boulder) expect(pushed).toBeGreaterThan(0);
+
+      // Live optimal hint solver must solve from start in exact `opt` moves!
+      let hPawns = createInitialPawns(lv);
+      let hCracked = lv.cracked ? lv.cracked.slice() : [];
+      let hPads = lv.pads ? lv.pads.slice() : [];
+      let hBoulders = lv.boulders ? lv.boulders.slice() : [];
+      let hSteps = 0;
+      while (!isSolved(lv, hPawns) && hSteps < lv.opt + 2) {
+        const dir = computeOptimalHint(lv, hPawns, res.mode, 120000, hCracked, hPads, hBoulders);
+        expect(dir, `${tc.name} step ${hSteps}`).not.toBeNull();
+        const out = stepLevel(lv, hPawns, dir!, res.mode, hCracked, hPads, hBoulders);
+        hPawns = out.nextPawns;
+        hCracked = out.nextCracked ?? hCracked;
+        hPads = out.nextPads ?? hPads;
+        hBoulders = out.nextBoulders ?? hBoulders;
+        hSteps++;
+      }
+      expect(isSolved(lv, hPawns)).toBe(true);
+      expect(hSteps).toBe(lv.opt);
+    });
+  }
 
   const cases: { name: string; params: CustomGenParams }[] = [
     {

@@ -933,8 +933,50 @@ function computeLinkedHint(
 }
 
 /**
- * Exact solver for Temple, Ice+Temple, and Desert+Temple (Dusty Ruins) levels with crumbling bricks.
- * Supports neutral ○ dots (color < 0) as well as Classic (A*) and Ice (exact BFS).
+ * Shared goal lookup helper for generalized hint solvers (supports neutral ○ dots
+ * and multiple dots sharing the same color, e.g. 1-Color Custom gimmick levels).
+ */
+function buildGoalMatcher(level: LevelData, currentPawns: PawnState[], nCells: number) {
+  const goalCellColor = new Int8Array(nCells).fill(-2);
+  const goalsByColor = new Map<number, number[]>();
+  for (const [col, gpos] of level.goals) {
+    goalCellColor[gpos] = col;
+    const arr = goalsByColor.get(col);
+    if (arr) arr.push(gpos);
+    else goalsByColor.set(col, [gpos]);
+  }
+  const pawnColors = currentPawns.map((p) => p.color);
+  const isSolvedArr = (arr: number[]): boolean => {
+    for (let i = 0; i < pawnColors.length; i++) {
+      const col = pawnColors[i];
+      if (col >= 0 && goalCellColor[arr[i]] !== col) return false;
+    }
+    return true;
+  };
+  const gridDist = getGridDist(level);
+  const heuristic = (arr: number[]): number => {
+    let h = 0;
+    for (let i = 0; i < pawnColors.length; i++) {
+      const col = pawnColors[i];
+      if (col < 0) continue;
+      const gList = goalsByColor.get(col);
+      if (!gList || gList.length === 0) continue;
+      let best = 99;
+      const p = arr[i];
+      for (let j = 0; j < gList.length; j++) {
+        const d = gridDist[p * nCells + gList[j]];
+        if (d < best) best = d;
+      }
+      if (best > h) h = best;
+    }
+    return h;
+  };
+  return { isSolvedArr, heuristic };
+}
+
+/**
+ * Exact solver for Temple, Ice+Temple, Desert+Temple (Dusty Ruins), and Custom brick levels.
+ * Supports neutral ○ dots, multi-dot same-color groups, and 4x4..7x7 boards.
  */
 function computeCrackedHint(
   level: LevelData,
@@ -948,7 +990,7 @@ function computeCrackedHint(
   const nPawns = currentPawns.length;
   const allCracked = level.cracked ?? [];
   const kCracked = allCracked.length;
-  const bits = 5;
+  const bits = size <= 5 ? 5 : 6;
   const cellMask = (1 << bits) - 1;
   const shiftC = bits * nPawns;
 
@@ -965,16 +1007,7 @@ function computeCrackedHint(
   }
 
   const startArr = currentPawns.map((p) => p.pos);
-  const goalByColor = new Map<number, number>();
-  for (const [col, gpos] of level.goals) goalByColor.set(col, gpos);
-  const goalArr = currentPawns.map((p) => (p.color < 0 ? -1 : (goalByColor.get(p.color) ?? 0)));
-
-  const isSolvedArr = (arr: number[]): boolean => {
-    for (let i = 0; i < nPawns; i++) {
-      if (goalArr[i] >= 0 && arr[i] !== goalArr[i]) return false;
-    }
-    return true;
-  };
+  const { isSolvedArr, heuristic } = buildGoalMatcher(level, currentPawns, nCells);
 
   let startKey = startCmask << shiftC;
   for (let i = 0; i < nPawns; i++) {
@@ -1063,17 +1096,6 @@ function computeCrackedHint(
     return null;
   }
 
-  const gridDist = getGridDist(level);
-  const heuristic = (arr: number[]): number => {
-    let h = 0;
-    for (let i = 0; i < nPawns; i++) {
-      if (goalArr[i] < 0) continue;
-      const d = gridDist[arr[i] * nCells + goalArr[i]];
-      if (d > h) h = d;
-    }
-    return h;
-  };
-
   const maxF = 48;
   const buckets: number[][] = Array.from({ length: maxF + 1 }, () => []);
   const gDist = new Map<number, number>([[startKey, 0]]);
@@ -1114,8 +1136,7 @@ function computeCrackedHint(
 }
 
 /**
- * Exact solver for Swamp / Ice+Swamp levels with sinking lily pads.
- * Supports both Classic (admissible A*) and Ice (exact BFS) with 5-bit pawn packing + <=4-bit pad mask.
+ * Exact solver for Swamp, Ice+Swamp, and Custom sinking lily pad levels.
  */
 function computePadsHint(
   level: LevelData,
@@ -1129,9 +1150,8 @@ function computePadsHint(
   const nPawns = currentPawns.length;
   const allPads = level.pads ?? [];
   const kPads = allPads.length;
-  const bits = 5;
+  const bits = size <= 5 ? 5 : 6;
   const cellMask = (1 << bits) - 1;
-  const pawnMask = (1 << (bits * nPawns)) - 1;
   const shiftP = bits * nPawns;
 
   const permWalls = new Uint8Array(nCells);
@@ -1147,17 +1167,13 @@ function computePadsHint(
   }
 
   const startArr = currentPawns.map((p) => p.pos);
-  const goalByColor = new Map<number, number>();
-  for (const [col, gpos] of level.goals) goalByColor.set(col, gpos);
-  const goalArr = currentPawns.map((p) => goalByColor.get(p.color) ?? 0);
+  const { isSolvedArr, heuristic } = buildGoalMatcher(level, currentPawns, nCells);
 
   let startKey = startPmask << shiftP;
-  let goalPawnsKey = 0;
   for (let i = 0; i < nPawns; i++) {
     startKey |= startArr[i] << (bits * i);
-    goalPawnsKey |= goalArr[i] << (bits * i);
   }
-  if ((startKey & pawnMask) === goalPawnsKey) return null;
+  if (isSolvedArr(startArr)) return null;
 
   const occ = new Uint8Array(nCells);
   const order = new Array<number>(nPawns);
@@ -1235,7 +1251,8 @@ function computePadsHint(
         const v = stepPacked(u, uArr, dir);
         if (v === u || visited.has(v)) continue;
         const fd = pFirst ?? dir;
-        if ((v & pawnMask) === goalPawnsKey) return fd;
+        unpackPos(v, vArr);
+        if (isSolvedArr(vArr)) return fd;
         visited.add(v);
         firstDir.set(v, fd);
         queue.push(v);
@@ -1243,16 +1260,6 @@ function computePadsHint(
     }
     return null;
   }
-
-  const gridDist = getGridDist(level);
-  const heuristic = (arr: number[]): number => {
-    let h = 0;
-    for (let i = 0; i < nPawns; i++) {
-      const d = gridDist[arr[i] * nCells + goalArr[i]];
-      if (d > h) h = d;
-    }
-    return h;
-  };
 
   const maxF = 48;
   const buckets: number[][] = Array.from({ length: maxF + 1 }, () => []);
@@ -1271,7 +1278,7 @@ function computePadsHint(
       const g = gDist.get(u)!;
       unpackPos(u, uArr);
       if (g + heuristic(uArr) > f) continue;
-      if ((u & pawnMask) === goalPawnsKey) return firstDir.get(u) ?? null;
+      if (isSolvedArr(uArr)) return firstDir.get(u) ?? null;
       if (++expanded > maxNodes) return null;
       for (const dir of ALL_DIRECTIONS) {
         const v = stepPacked(u, uArr, dir);
@@ -1294,8 +1301,7 @@ function computePadsHint(
 }
 
 /**
- * Exact BFS solver for Tide Pool, Ice+Tide Pool, and Mines+Tide Pool (River Quarry) levels.
- * Supports optional pushable boulder drifting on currents alongside pawns.
+ * Exact BFS solver for Tide Pool, Ice+Tide Pool, Mines+Tide Pool (River Quarry), and Custom current levels.
  */
 function computeCurrentsHint(
   level: LevelData,
@@ -1309,9 +1315,8 @@ function computeCurrentsHint(
   const nPawns = currentPawns.length;
   const hasBoulder = Boolean(level.boulders && level.boulders.length > 0);
   const totalEnt = nPawns + (hasBoulder ? 1 : 0);
-  const bits = 5;
+  const bits = size <= 5 ? 5 : 6;
   const cellMask = (1 << bits) - 1;
-  const pawnMask = (1 << (bits * nPawns)) - 1;
 
   const walls = new Uint8Array(nCells);
   for (const w of level.walls) walls[w] = 1;
@@ -1326,23 +1331,20 @@ function computeCurrentsHint(
   }
 
   const startArr = currentPawns.map((p) => p.pos);
-  const goalByColor = new Map<number, number>();
-  for (const [col, gpos] of level.goals) goalByColor.set(col, gpos);
-  const goalArr = currentPawns.map((p) => goalByColor.get(p.color) ?? 0);
+  const { isSolvedArr } = buildGoalMatcher(level, currentPawns, nCells);
 
   let startKey = hasBoulder ? ((boulders ?? level.boulders)![0] << (bits * nPawns)) : 0;
-  let goalPawnsKey = 0;
   for (let i = 0; i < nPawns; i++) {
     startKey |= startArr[i] << (bits * i);
-    goalPawnsKey |= goalArr[i] << (bits * i);
   }
-  if ((startKey & pawnMask) === goalPawnsKey) return null;
+  if (isSolvedArr(startArr)) return null;
 
   const occ = new Uint8Array(nCells);
   const statOcc = new Uint8Array(nCells);
   const tCount = new Uint8Array(nCells);
   const order = new Array<number>(nPawns);
   const uArr = new Array<number>(totalEnt);
+  const vArr = new Array<number>(totalEnt);
   const mid = new Array<number>(totalEnt);
   const target = new Array<number>(totalEnt);
   const canDrift = new Uint8Array(totalEnt);
@@ -1483,7 +1485,8 @@ function computeCurrentsHint(
       const v = stepPacked(uArr, dir);
       if (v === u || visited.has(v)) continue;
       const fd = pFirst ?? dir;
-      if ((v & pawnMask) === goalPawnsKey) return fd;
+      unpackPos(v, vArr);
+      if (isSolvedArr(vArr)) return fd;
       visited.add(v);
       firstDir.set(v, fd);
       queue.push(v);
@@ -1493,8 +1496,7 @@ function computeCurrentsHint(
 }
 
 /**
- * Exact solver for Mines / Ice Quarry levels with pushable boulder(s).
- * Packs P pawns + 1 boulder at 5 bits each (20 bits for 3 pawns + 1 boulder).
+ * Exact solver for Mines, Ice Quarry, and Custom pushable boulder levels.
  */
 function computeBouldersHint(
   level: LevelData,
@@ -1506,26 +1508,21 @@ function computeBouldersHint(
   const size = level.size;
   const nCells = size * size;
   const nPawns = currentPawns.length;
-  const bits = 5;
+  const bits = size <= 5 ? 5 : 6;
   const cellMask = (1 << bits) - 1;
-  const pawnMask = (1 << (bits * nPawns)) - 1;
   const shiftB = bits * nPawns;
 
   const walls = new Uint8Array(nCells);
   for (const w of level.walls) walls[w] = 1;
 
   const startArr = currentPawns.map((p) => p.pos);
-  const goalByColor = new Map<number, number>();
-  for (const [col, gpos] of level.goals) goalByColor.set(col, gpos);
-  const goalArr = currentPawns.map((p) => goalByColor.get(p.color) ?? 0);
+  const { isSolvedArr, heuristic } = buildGoalMatcher(level, currentPawns, nCells);
 
   let startKey = (curBoulders[0] ?? 0) << shiftB;
-  let goalPawnsKey = 0;
   for (let i = 0; i < nPawns; i++) {
     startKey |= startArr[i] << (bits * i);
-    goalPawnsKey |= goalArr[i] << (bits * i);
   }
-  if ((startKey & pawnMask) === goalPawnsKey) return null;
+  if (isSolvedArr(startArr)) return null;
 
   const occ = new Uint8Array(nCells);
   const order = new Array<number>(nPawns);
@@ -1618,7 +1615,8 @@ function computeBouldersHint(
         const v = stepPacked(u, uArr, dir);
         if (v === u || visited.has(v)) continue;
         const fd = pFirst ?? dir;
-        if ((v & pawnMask) === goalPawnsKey) return fd;
+        unpackPos(v, vArr);
+        if (isSolvedArr(vArr)) return fd;
         visited.add(v);
         firstDir.set(v, fd);
         queue.push(v);
@@ -1626,16 +1624,6 @@ function computeBouldersHint(
     }
     return null;
   }
-
-  const gridDist = getGridDist(level);
-  const heuristic = (arr: number[]): number => {
-    let h = 0;
-    for (let i = 0; i < nPawns; i++) {
-      const d = gridDist[arr[i] * nCells + goalArr[i]];
-      if (d > h) h = d;
-    }
-    return h;
-  };
 
   const maxF = 48;
   const buckets: number[][] = Array.from({ length: maxF + 1 }, () => []);
@@ -1654,7 +1642,7 @@ function computeBouldersHint(
       const g = gDist.get(u)!;
       unpackPos(u, uArr);
       if (g + heuristic(uArr) > f) continue;
-      if ((u & pawnMask) === goalPawnsKey) return firstDir.get(u) ?? null;
+      if (isSolvedArr(uArr)) return firstDir.get(u) ?? null;
       if (++expanded > maxNodes) return null;
       for (const dir of ALL_DIRECTIONS) {
         const v = stepPacked(u, uArr, dir);

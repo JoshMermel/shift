@@ -104,5 +104,17 @@ export default defineConfig({
   plugins: [offlinePwaPlugin()],
   build: {
     target: 'es2022',
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('/src/data/books.json') || id.includes('/src/data/ice_books.json')) {
+            return 'data-core';
+          }
+          if (id.includes('/src/data/')) {
+            return 'data-biomes';
+          }
+        },
+      },
+    },
   },
 });

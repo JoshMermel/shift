@@ -29,7 +29,7 @@ class HapticsEngine {
     this.pulse(10);
   }
 
-  /** Punchy double-tap when a cracked obsidian block shatters. */
+  /** Punchy double-tap when a crumbling brick shatters. */
   shatter(): void {
     this.pulse([10, 22, 14]);
   }

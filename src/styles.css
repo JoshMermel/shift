@@ -779,7 +779,8 @@ h1 {
 }
 
 /* Forest: flat green vine connector with subtle leaf knot */
-.board-shell.biome-forest .pawn-link-bar {
+.board-shell.biome-forest .pawn-link-bar,
+.board-shell.has-forest:not(.biome-ice) .pawn-link-bar {
   background: #4ade80;
   border-color: #14532d;
 }
@@ -1051,6 +1052,40 @@ h1 {
   border-bottom: 1px solid var(--border);
 }
 
+.gen-row-stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.gimmick-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.gimmick-pill {
+  padding: 6px 11px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-dim);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.gimmick-pill:hover:not(:disabled):not(.is-active) {
+  background: var(--surface-hover);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.gimmick-pill.is-active {
+  background: var(--accent-bg);
+  color: var(--accent-fg);
+  border-color: var(--accent-bg);
+}
+
 .gen-label {
   font-size: 0.92rem;
   font-weight: 600;
@@ -1136,8 +1171,10 @@ h1 {
   margin: 0;
 }
 
-.gen-footer {
-  padding: 14px 16px;
+.gen-modal-footer {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  flex-shrink: 0;
 }
 
 .gen-submit {
@@ -1204,8 +1241,8 @@ h1 {
   padding: 11px 2px;
 }
 
-.gen-panel-modal .gen-footer {
-  padding: 12px 0 0;
+.gen-panel-modal .gen-row:last-child {
+  border-bottom: none;
 }
 
 /* Book Picker Modal */

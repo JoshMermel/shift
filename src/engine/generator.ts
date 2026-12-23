@@ -1,5 +1,5 @@
-import { ALL_DIRECTIONS, sortOrderInPlace } from './game';
-import type { CustomGenParams, CustomGenResult, Direction, GameMode, LevelData } from './types';
+import { ALL_DIRECTIONS, createInitialPawns, sortOrderInPlace, stepLevel } from './game';
+import type { Biome, CustomGenParams, CustomGenResult, Direction, GameMode, LevelData } from './types';
 
 const DIR_DELTA: readonly [number, number][] = [
   [-1, 0], // U
@@ -15,11 +15,57 @@ export function maxTotalPawnsForSize(size: number): number {
   return size <= 5 ? 6 : 5;
 }
 
+export function maxTotalPawnsForParams(
+  params: Pick<CustomGenParams, 'size' | 'vines' | 'cracked' | 'pads' | 'currents' | 'boulder'>
+): number {
+  const size = Math.max(3, Math.min(7, Math.round(params.size)));
+  if (size <= 3) return 4;
+  const bits = size <= 5 ? 5 : 6;
+  const extraBits = params.boulder ? bits : params.cracked || params.pads ? 3 : 0;
+  const slots = Math.floor((30 - extraBits) / bits);
+  const rawMax = slots + (params.vines ? 1 : 0);
+  return Math.min(maxTotalPawnsForSize(size), rawMax);
+}
+
+export function customBiomesForParams(params: CustomGenParams): Biome[] {
+  const list: Biome[] = [];
+  if (params.mode === 'ice') list.push('ice');
+  if (params.boulder) list.push('mines');
+  if (params.currents) list.push('tidepool');
+  if (params.pads) list.push('swamp');
+  if (params.vines) list.push('forest');
+  if (params.numNeutral > 0) list.push('desert');
+  if (params.cracked) list.push('temple');
+  return list.length > 0 ? list : ['caves'];
+}
+
 export function normalizeCustomParams(raw: CustomGenParams): CustomGenParams {
   const mode: GameMode = raw.mode === 'ice' ? 'ice' : 'classic';
   const size = Math.max(3, Math.min(7, Math.round(raw.size)));
-  const maxTotal = maxTotalPawnsForSize(size);
-  const numPawns = Math.max(1, Math.min(Math.min(5, maxTotal), Math.round(raw.numPawns)));
+
+  let vines = size >= 4 && Boolean(raw.vines);
+  let cracked = size >= 4 && Boolean(raw.cracked);
+  let pads = size >= 4 && Boolean(raw.pads);
+  let currents = size >= 4 && Boolean(raw.currents);
+  let boulder = size >= 4 && Boolean(raw.boulder);
+
+  // Enforce gimmick compatibility families:
+  // - Family A: Vines + Bricks (Overgrown Ruins)
+  // - Family B: Lily Pads (standalone)
+  // - Family C: Currents + Boulder (River Quarry)
+  // All families combine freely with Ice and Neutral ○ dots.
+  if (boulder || currents) {
+    pads = false;
+    vines = false;
+    cracked = false;
+  } else if (pads) {
+    vines = false;
+    cracked = false;
+  }
+
+  const maxTotal = maxTotalPawnsForParams({ size, vines, cracked, pads, currents, boulder });
+  const minPawns = vines ? 2 : 1;
+  const numPawns = Math.max(minPawns, Math.min(Math.min(5, maxTotal), Math.round(raw.numPawns)));
   const numColors = Math.max(1, Math.min(Math.min(5, numPawns), Math.round(raw.numColors)));
   const maxNeutral = Math.min(2, Math.max(0, maxTotal - numPawns));
   const numNeutral = Math.max(0, Math.min(maxNeutral, Math.round(raw.numNeutral)));
@@ -31,7 +77,20 @@ export function normalizeCustomParams(raw: CustomGenParams): CustomGenParams {
       ? raw.lengthPreset
       : 'medium';
   const exactLength = Math.max(3, Math.min(24, Math.round(raw.exactLength || 10)));
-  return { mode, size, numPawns, numColors, numNeutral, lengthPreset, exactLength };
+  return {
+    mode,
+    size,
+    numPawns,
+    numColors,
+    numNeutral,
+    lengthPreset,
+    exactLength,
+    vines,
+    cracked,
+    pads,
+    currents,
+    boulder,
+  };
 }
 
 export function getTargetLengthRange(params: CustomGenParams): [number, number] {
@@ -349,6 +408,890 @@ interface BestCandidate {
 }
 
 /**
+ * Exact-optimal random level generator for gimmick modes (Vines, Bricks, Pads,
+ * Currents, Boulder, and their supported hybrids + Ice + Neutral ○).
+ */
+function generateGimmickLevel(
+  params: CustomGenParams,
+  options?: { seed?: number; timeBudgetMs?: number; minAcceptableOpt?: number }
+): CustomGenResult {
+  const t0 = performance.now();
+  const [targetMin, targetMax] = getTargetLengthRange(params);
+  const minAcceptableOpt = options?.minAcceptableOpt ?? 3;
+  const { mode, size, numPawns, numColors, numNeutral } = params;
+  const useVines = Boolean(params.vines);
+  const useCracked = Boolean(params.cracked);
+  const usePads = Boolean(params.pads);
+  const useCurrents = Boolean(params.currents);
+  const useBoulder = Boolean(params.boulder);
+
+  const totalPawns = numPawns + numNeutral;
+  const nCells = size * size;
+  const bits = size <= 5 ? 5 : 6;
+  const cellMask = (1 << bits) - 1;
+  const coloredMask = (1 << (bits * numPawns)) - 1;
+
+  const { colors, coloredGroups, allGroups } = buildPawnColorLayout(numPawns, numColors, numNeutral);
+  // For vines, unit 0 is linked pair [0, 1]; units 1..nUnits-1 are singletons 2..totalPawns-1.
+  const nUnits = useVines ? totalPawns - 1 : totalPawns;
+  const unlinkedGroups: [number, number][] = [];
+  if (useVines) {
+    for (const [l, r] of allGroups) {
+      const nl = Math.max(l, 2);
+      if (r - nl >= 2) unlinkedGroups.push([nl - 1, r - 1]);
+    }
+  }
+  const extraShift = bits * nUnits;
+
+  const seed = options?.seed ?? ((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0);
+  const rng = createRng(seed);
+  const timeBudgetMs = options?.timeBudgetMs ?? 1000;
+  const maxStatesPerBoard = mode === 'ice' ? 24000 : totalPawns <= 3 ? 24000 : 18000;
+  const bfsMaxDepth = Math.min(24, Math.max(targetMax, params.lengthPreset === 'exact' ? targetMax : targetMax + 1));
+
+  const walls = new Uint8Array(nCells);
+  const blockedStart = new Uint8Array(nCells);
+  const forbiddenGoal = new Uint8Array(nCells);
+  const crackedIdxAt = new Int8Array(nCells);
+  const padIdxAt = new Int8Array(nCells);
+  const hasCurr = new Uint8Array(nCells);
+  const currDr = new Int8Array(nCells);
+  const currDc = new Int8Array(nCells);
+
+  const occ = new Uint8Array(nCells);
+  const statOcc = new Uint8Array(nCells);
+  const tCount = new Uint8Array(nCells);
+  const order = new Array<number>(totalPawns);
+  const tmp = new Array<number>(totalPawns);
+  const goalTmp = new Array<number>(numPawns);
+  const coloredBuf = new Array<number>(numPawns);
+  const uSlots = new Array<number>(nUnits);
+  const nxtSlots = new Array<number>(nUnits);
+  const posBuf = new Int16Array(totalPawns);
+  const canMoveUnit = new Uint8Array(nUnits);
+  const totalEnt = totalPawns + (useBoulder ? 1 : 0);
+  const midEnt = new Array<number>(totalEnt);
+  const targetEnt = new Array<number>(totalEnt);
+  const canDrift = new Uint8Array(totalEnt);
+  const openCells: number[] = [];
+
+  interface BestGimmickCandidate {
+    level: LevelData;
+    score: number;
+    inRange: boolean;
+    distFromRange: number;
+  }
+
+  let best: BestGimmickCandidate | null = null;
+  let attempts = 0;
+  const greatScoreThreshold = 78 + (numNeutral > 0 ? 12 : 0);
+  const goodScoreThreshold = greatScoreThreshold - 18;
+
+  const packNonLinked = (arr: number[], extra: number): number => {
+    return packArr(arr, allGroups, bits, tmp) | (extra << extraShift);
+  };
+
+  const packLinked = (anchors: number[], cmask: number): number => {
+    for (let i = 0; i < nUnits; i++) tmp[i] = anchors[i];
+    for (let g = 0; g < unlinkedGroups.length; g++) {
+      const [l, r] = unlinkedGroups[g];
+      for (let i = l + 1; i < r; i++) {
+        const val = tmp[i];
+        let j = i - 1;
+        while (j >= l && tmp[j] > val) {
+          tmp[j + 1] = tmp[j];
+          j--;
+        }
+        tmp[j + 1] = val;
+      }
+    }
+    let key = cmask << extraShift;
+    for (let i = 0; i < nUnits; i++) key |= tmp[i] << (bits * i);
+    return key;
+  };
+
+  const unpackSlots = (key: number, out: number[]): void => {
+    for (let i = 0; i < nUnits; i++) out[i] = (key >>> (bits * i)) & cellMask;
+  };
+
+  while (attempts < 200) {
+    const elapsed = performance.now() - t0;
+    if (attempts >= 3 && elapsed >= timeBudgetMs) break;
+    if (best && best.inRange && best.score >= greatScoreThreshold && attempts >= 3) break;
+    if (best && best.inRange && best.score >= goodScoreThreshold && elapsed >= 260) break;
+    attempts++;
+
+    // 1. Place random connected walls (slightly sparser when terrain gimmicks share the board).
+    walls.fill(0);
+    const minWallFrac = useCracked || usePads || useBoulder ? 0.08 : mode === 'ice' ? 0.1 : 0.14;
+    const maxWallFrac = useCracked || usePads || useBoulder ? 0.22 : mode === 'ice' ? 0.26 : 0.28;
+    const minWalls = Math.max(1, Math.floor(nCells * minWallFrac));
+    const maxWallsCap = Math.max(minWalls, Math.min(nCells - totalPawns - 5, Math.floor(nCells * maxWallFrac)));
+    const nWalls = randInt(rng, minWalls, maxWallsCap);
+
+    let placedWalls = 0;
+    let wallTries = 0;
+    while (placedWalls < nWalls && wallTries < nCells * 4) {
+      wallTries++;
+      const cell = randInt(rng, 0, nCells - 1);
+      if (walls[cell]) continue;
+      walls[cell] = 1;
+      placedWalls++;
+    }
+
+    const openCount = nCells - placedWalls;
+    if (openCount < totalPawns + 4) continue;
+    if (!isConnectedOpen(walls, size, openCount)) continue;
+
+    // 2. Place board gimmick features.
+    blockedStart.fill(0);
+    forbiddenGoal.fill(0);
+    crackedIdxAt.fill(-1);
+    padIdxAt.fill(-1);
+    hasCurr.fill(0);
+
+    openCells.length = 0;
+    for (let i = 0; i < nCells; i++) {
+      if (!walls[i]) openCells.push(i);
+    }
+    const shuffleOpen = () => {
+      for (let i = openCells.length - 1; i > 0; i--) {
+        const j = randInt(rng, 0, i);
+        const t = openCells[i];
+        openCells[i] = openCells[j];
+        openCells[j] = t;
+      }
+    };
+    shuffleOpen();
+
+    const crackedList: number[] = [];
+    if (useCracked) {
+      const kCracked = size >= 5 ? randInt(rng, 2, 3) : 2;
+      for (let i = 0; i < openCells.length && crackedList.length < kCracked; i++) {
+        const cell = openCells[i];
+        const r = Math.floor(cell / size);
+        const c = cell % size;
+        let openNbrs = 0;
+        for (let d = 0; d < 4; d++) {
+          const nr = r + DIR_DELTA[d][0];
+          const nc = c + DIR_DELTA[d][1];
+          if (nr >= 0 && nr < size && nc >= 0 && nc < size && !walls[nr * size + nc]) openNbrs++;
+        }
+        if (openNbrs < 2) continue;
+        crackedIdxAt[cell] = crackedList.length;
+        crackedList.push(cell);
+        blockedStart[cell] = 1;
+        forbiddenGoal[cell] = 1;
+      }
+      if (crackedList.length < 2) continue;
+    }
+
+    const padsList: number[] = [];
+    if (usePads) {
+      const kPads = size >= 5 ? randInt(rng, 2, 3) : 2;
+      for (let i = 0; i < openCells.length && padsList.length < kPads; i++) {
+        const cell = openCells[i];
+        if (blockedStart[cell]) continue;
+        padIdxAt[cell] = padsList.length;
+        padsList.push(cell);
+        blockedStart[cell] = 1;
+        forbiddenGoal[cell] = 1;
+      }
+      if (padsList.length < 2) continue;
+    }
+
+    const currentsList: [number, Direction][] = [];
+    if (useCurrents) {
+      const kCurr = size >= 6 ? randInt(rng, 3, 5) : size === 5 ? randInt(rng, 2, 4) : randInt(rng, 2, 3);
+      for (let i = 0; i < openCells.length && currentsList.length < kCurr; i++) {
+        const cell = openCells[i];
+        if (blockedStart[cell]) continue;
+        const r = Math.floor(cell / size);
+        const c = cell % size;
+        const validDirs: number[] = [];
+        for (let d = 0; d < 4; d++) {
+          const nr = r + DIR_DELTA[d][0];
+          const nc = c + DIR_DELTA[d][1];
+          if (nr >= 0 && nr < size && nc >= 0 && nc < size && !walls[nr * size + nc]) {
+            validDirs.push(d);
+          }
+        }
+        if (validDirs.length === 0) continue;
+        const dPick = validDirs[randInt(rng, 0, validDirs.length - 1)];
+        hasCurr[cell] = 1;
+        currDr[cell] = DIR_DELTA[dPick][0];
+        currDc[cell] = DIR_DELTA[dPick][1];
+        currentsList.push([cell, DIR_CHAR[dPick]]);
+        blockedStart[cell] = 1;
+        forbiddenGoal[cell] = 1;
+      }
+      if (currentsList.length < 2) continue;
+    }
+
+    let startBoulder = -1;
+    if (useBoulder) {
+      for (let i = 0; i < openCells.length; i++) {
+        const cell = openCells[i];
+        if (blockedStart[cell]) continue;
+        const r = Math.floor(cell / size);
+        const c = cell % size;
+        const hFree =
+          c > 0 && c < size - 1 && !walls[r * size + (c - 1)] && !walls[r * size + (c + 1)];
+        const vFree =
+          r > 0 && r < size - 1 && !walls[(r - 1) * size + c] && !walls[(r + 1) * size + c];
+        if (!hFree && !vFree) continue;
+        startBoulder = cell;
+        blockedStart[cell] = 1;
+        break;
+      }
+      if (startBoulder < 0) continue;
+    }
+
+    // 3. Place starting dots on valid open cells.
+    const freeStart: number[] = [];
+    for (let i = 0; i < openCells.length; i++) {
+      const cell = openCells[i];
+      if (!blockedStart[cell]) freeStart.push(cell);
+    }
+    if (freeStart.length < totalPawns) continue;
+
+    const startPawns = new Array<number>(totalPawns);
+    let linkDr = 0;
+    let linkDc = 0;
+    if (useVines) {
+      const freeSet = new Uint8Array(nCells);
+      for (let i = 0; i < freeStart.length; i++) freeSet[freeStart[i]] = 1;
+      const adjPairs: [number, number, number, number][] = [];
+      for (let i = 0; i < freeStart.length; i++) {
+        const a = freeStart[i];
+        const r = Math.floor(a / size);
+        const c = a % size;
+        if (c + 1 < size && freeSet[a + 1]) adjPairs.push([a, a + 1, 0, 1]);
+        if (r + 1 < size && freeSet[a + size]) adjPairs.push([a, a + size, 1, 0]);
+      }
+      if (adjPairs.length === 0) continue;
+      const [p0, p1, dr, dc] = adjPairs[randInt(rng, 0, adjPairs.length - 1)];
+      startPawns[0] = p0;
+      startPawns[1] = p1;
+      linkDr = dr;
+      linkDc = dc;
+      let idx = 2;
+      for (let i = 0; i < freeStart.length && idx < totalPawns; i++) {
+        const c = freeStart[i];
+        if (c === p0 || c === p1) continue;
+        startPawns[idx++] = c;
+      }
+      if (idx < totalPawns) continue;
+    } else {
+      for (let i = 0; i < totalPawns; i++) startPawns[i] = freeStart[i];
+    }
+
+    // Helper: compute canonical goal key (colored dots only) from a packed state key.
+    const goalKeyFromState = (key: number): number => {
+      if (!useVines) return key & coloredMask;
+      unpackSlots(key, uSlots);
+      const a0 = uSlots[0];
+      posBuf[0] = a0;
+      posBuf[1] = (Math.floor(a0 / size) + linkDr) * size + (a0 % size) + linkDc;
+      for (let u = 1; u < nUnits; u++) posBuf[u + 1] = uSlots[u];
+      for (let i = 0; i < numPawns; i++) coloredBuf[i] = posBuf[i];
+      return packArr(coloredBuf, coloredGroups, bits, goalTmp);
+    };
+
+    // Exact transition matching stepLevel.
+    const stepPacked = (key: number, dirIdx: number): number => {
+      const [dr, dc] = DIR_DELTA[dirIdx];
+      unpackSlots(key, uSlots);
+
+      if (useVines) {
+        const stepOffset = dr * size + dc;
+        const cmask = useCracked ? key >>> extraShift : 0;
+        let brokenBits = 0;
+        const a0 = uSlots[0];
+        posBuf[0] = a0;
+        posBuf[1] = (Math.floor(a0 / size) + linkDr) * size + (a0 % size) + linkDc;
+        for (let u = 1; u < nUnits; u++) posBuf[u + 1] = uSlots[u];
+        for (let u = 0; u < nUnits; u++) nxtSlots[u] = uSlots[u];
+
+        const maxTicks = mode === 'ice' ? size - 1 : 1;
+        for (let tick = 0; tick < maxTicks; tick++) {
+          canMoveUnit.fill(1);
+          // Unit 0: linked pair [0, 1]
+          for (let k = 0; k < 2; k++) {
+            const p = posBuf[k];
+            const nr = Math.floor(p / size) + dr;
+            const nc = (p % size) + dc;
+            if (nr < 0 || nr >= size || nc < 0 || nc >= size) {
+              canMoveUnit[0] = 0;
+              break;
+            }
+            const np = nr * size + nc;
+            const ci = useCracked ? crackedIdxAt[np] : -1;
+            if (ci >= 0 && ((cmask >>> ci) & 1)) {
+              brokenBits |= 1 << ci;
+              canMoveUnit[0] = 0;
+            } else if (walls[np]) {
+              canMoveUnit[0] = 0;
+            }
+          }
+          // Singletons: units 1..nUnits-1
+          for (let u = 1; u < nUnits; u++) {
+            const p = posBuf[u + 1];
+            const nr = Math.floor(p / size) + dr;
+            const nc = (p % size) + dc;
+            if (nr < 0 || nr >= size || nc < 0 || nc >= size) {
+              canMoveUnit[u] = 0;
+              continue;
+            }
+            const np = nr * size + nc;
+            const ci = useCracked ? crackedIdxAt[np] : -1;
+            if (ci >= 0 && ((cmask >>> ci) & 1)) {
+              brokenBits |= 1 << ci;
+              canMoveUnit[u] = 0;
+            } else if (walls[np]) {
+              canMoveUnit[u] = 0;
+            }
+          }
+
+          let changed = true;
+          while (changed) {
+            changed = false;
+            statOcc.fill(0);
+            if (!canMoveUnit[0]) {
+              statOcc[posBuf[0]] = 1;
+              statOcc[posBuf[1]] = 1;
+            }
+            for (let u = 1; u < nUnits; u++) {
+              if (!canMoveUnit[u]) statOcc[posBuf[u + 1]] = 1;
+            }
+            if (canMoveUnit[0]) {
+              if (statOcc[posBuf[0] + stepOffset] || statOcc[posBuf[1] + stepOffset]) {
+                canMoveUnit[0] = 0;
+                changed = true;
+              }
+            }
+            for (let u = 1; u < nUnits; u++) {
+              if (canMoveUnit[u] && statOcc[posBuf[u + 1] + stepOffset]) {
+                canMoveUnit[u] = 0;
+                changed = true;
+              }
+            }
+          }
+
+          let anyMoved = false;
+          if (canMoveUnit[0]) {
+            anyMoved = true;
+            posBuf[0] += stepOffset;
+            posBuf[1] += stepOffset;
+            nxtSlots[0] += stepOffset;
+          }
+          for (let u = 1; u < nUnits; u++) {
+            if (!canMoveUnit[u]) continue;
+            anyMoved = true;
+            posBuf[u + 1] += stepOffset;
+            nxtSlots[u] += stepOffset;
+          }
+          if (!anyMoved) break;
+        }
+        return packLinked(nxtSlots, cmask & ~brokenBits);
+      }
+
+      if (useCracked) {
+        const cmask = key >>> extraShift;
+        sortOrderInPlace(order, uSlots, size, dr, dc);
+        occ.fill(0);
+        let brokenBits = 0;
+        for (let k = 0; k < totalPawns; k++) {
+          const i = order[k];
+          let r = Math.floor(uSlots[i] / size);
+          let c = uSlots[i] % size;
+          if (mode === 'ice') {
+            while (true) {
+              const nr = r + dr;
+              const nc = c + dc;
+              if (nr < 0 || nr >= size || nc < 0 || nc >= size) break;
+              const np = nr * size + nc;
+              const ci = crackedIdxAt[np];
+              if (ci >= 0 && ((cmask >>> ci) & 1)) {
+                brokenBits |= 1 << ci;
+                break;
+              }
+              if (walls[np] || occ[np]) break;
+              r = nr;
+              c = nc;
+            }
+          } else {
+            const nr = r + dr;
+            const nc = c + dc;
+            if (nr >= 0 && nr < size && nc >= 0 && nc < size) {
+              const np = nr * size + nc;
+              const ci = crackedIdxAt[np];
+              if (ci >= 0 && ((cmask >>> ci) & 1)) {
+                brokenBits |= 1 << ci;
+              } else if (!walls[np] && !occ[np]) {
+                r = nr;
+                c = nc;
+              }
+            }
+          }
+          const fp = r * size + c;
+          occ[fp] = 1;
+          nxtSlots[i] = fp;
+        }
+        return packNonLinked(nxtSlots, cmask & ~brokenBits);
+      }
+
+      if (usePads) {
+        const pmask = key >>> extraShift;
+        sortOrderInPlace(order, uSlots, size, dr, dc);
+        occ.fill(0);
+        let touchedBits = 0;
+        for (let k = 0; k < totalPawns; k++) {
+          const i = order[k];
+          let r = Math.floor(uSlots[i] / size);
+          let c = uSlots[i] % size;
+          if (mode === 'ice') {
+            while (true) {
+              const nr = r + dr;
+              const nc = c + dc;
+              if (nr < 0 || nr >= size || nc < 0 || nc >= size) break;
+              const np = nr * size + nc;
+              const pi = padIdxAt[np];
+              const sunk = pi >= 0 && ((pmask >>> pi) & 1) === 0;
+              if (walls[np] || sunk || occ[np]) break;
+              const cur = r * size + c;
+              const cpi = padIdxAt[cur];
+              if (cpi >= 0 && ((pmask >>> cpi) & 1) === 1) touchedBits |= 1 << cpi;
+              r = nr;
+              c = nc;
+            }
+          } else {
+            const nr = r + dr;
+            const nc = c + dc;
+            if (nr >= 0 && nr < size && nc >= 0 && nc < size) {
+              const np = nr * size + nc;
+              const pi = padIdxAt[np];
+              const sunk = pi >= 0 && ((pmask >>> pi) & 1) === 0;
+              if (!walls[np] && !sunk && !occ[np]) {
+                const cur = r * size + c;
+                const cpi = padIdxAt[cur];
+                if (cpi >= 0 && ((pmask >>> cpi) & 1) === 1) touchedBits |= 1 << cpi;
+                r = nr;
+                c = nc;
+              }
+            }
+          }
+          const fp = r * size + c;
+          occ[fp] = 1;
+          nxtSlots[i] = fp;
+        }
+        for (let j = 0; j < padsList.length; j++) {
+          if (occ[padsList[j]]) touchedBits &= ~(1 << j);
+        }
+        return packNonLinked(nxtSlots, pmask & ~touchedBits);
+      }
+
+      // Currents, Boulder, or Boulder + Currents
+      let bpos = useBoulder ? (key >>> extraShift) & cellMask : -1;
+      let bMoved = false;
+      sortOrderInPlace(order, uSlots, size, dr, dc);
+      occ.fill(0);
+      for (let k = 0; k < totalPawns; k++) {
+        const i = order[k];
+        let r = Math.floor(uSlots[i] / size);
+        let c = uSlots[i] % size;
+        if (mode === 'ice') {
+          while (true) {
+            const nr = r + dr;
+            const nc = c + dc;
+            if (nr < 0 || nr >= size || nc < 0 || nc >= size) break;
+            const np = nr * size + nc;
+            if (walls[np] || occ[np]) break;
+            if (useBoulder && np === bpos) {
+              const br = nr + dr;
+              const bc = nc + dc;
+              if (!bMoved && br >= 0 && br < size && bc >= 0 && bc < size) {
+                const bnp = br * size + bc;
+                if (!walls[bnp] && !occ[bnp]) {
+                  bpos = bnp;
+                  bMoved = true;
+                  r = nr;
+                  c = nc;
+                }
+              }
+              break;
+            }
+            r = nr;
+            c = nc;
+          }
+        } else {
+          const nr = r + dr;
+          const nc = c + dc;
+          if (nr >= 0 && nr < size && nc >= 0 && nc < size) {
+            const np = nr * size + nc;
+            if (!walls[np] && !occ[np]) {
+              if (useBoulder && np === bpos) {
+                const br = nr + dr;
+                const bc = nc + dc;
+                if (!bMoved && br >= 0 && br < size && bc >= 0 && bc < size) {
+                  const bnp = br * size + bc;
+                  if (!walls[bnp] && !occ[bnp]) {
+                    bpos = bnp;
+                    bMoved = true;
+                    r = nr;
+                    c = nc;
+                  }
+                }
+              } else {
+                r = nr;
+                c = nc;
+              }
+            }
+          }
+        }
+        const fp = r * size + c;
+        occ[fp] = 1;
+        midEnt[i] = fp;
+      }
+      if (useBoulder) midEnt[totalPawns] = bpos;
+
+      if (useCurrents) {
+        for (let i = 0; i < totalEnt; i++) {
+          const mp = midEnt[i];
+          if (!hasCurr[mp]) {
+            targetEnt[i] = mp;
+            canDrift[i] = 0;
+          } else {
+            const nr = Math.floor(mp / size) + currDr[mp];
+            const nc = (mp % size) + currDc[mp];
+            if (nr < 0 || nr >= size || nc < 0 || nc >= size || walls[nr * size + nc]) {
+              targetEnt[i] = mp;
+              canDrift[i] = 0;
+            } else {
+              targetEnt[i] = nr * size + nc;
+              canDrift[i] = 1;
+            }
+          }
+        }
+        let changed = true;
+        while (changed) {
+          changed = false;
+          statOcc.fill(0);
+          tCount.fill(0);
+          for (let i = 0; i < totalEnt; i++) {
+            if (!canDrift[i]) statOcc[midEnt[i]] = 1;
+            else tCount[targetEnt[i]]++;
+          }
+          for (let i = 0; i < totalEnt; i++) {
+            if (!canDrift[i]) continue;
+            for (let j = i + 1; j < totalEnt; j++) {
+              if (canDrift[j] && targetEnt[i] === midEnt[j] && targetEnt[j] === midEnt[i]) {
+                canDrift[i] = 0;
+                canDrift[j] = 0;
+                changed = true;
+              }
+            }
+          }
+          if (changed) continue;
+          for (let i = 0; i < totalEnt; i++) {
+            if (!canDrift[i]) continue;
+            if (statOcc[targetEnt[i]] || tCount[targetEnt[i]] > 1) {
+              canDrift[i] = 0;
+              changed = true;
+            }
+          }
+        }
+        for (let i = 0; i < totalPawns; i++) nxtSlots[i] = canDrift[i] ? targetEnt[i] : midEnt[i];
+        if (useBoulder) bpos = canDrift[totalPawns] ? targetEnt[totalPawns] : midEnt[totalPawns];
+      } else {
+        for (let i = 0; i < totalPawns; i++) nxtSlots[i] = midEnt[i];
+      }
+
+      return packNonLinked(nxtSlots, useBoulder ? bpos : 0);
+    };
+
+    // Build initial state key.
+    let startKey = 0;
+    if (useVines) {
+      const startAnchors = new Array<number>(nUnits);
+      startAnchors[0] = startPawns[0];
+      for (let u = 1; u < nUnits; u++) startAnchors[u] = startPawns[u + 1];
+      const startCmask = useCracked ? (1 << crackedList.length) - 1 : 0;
+      startKey = packLinked(startAnchors, startCmask);
+    } else {
+      const startExtra = useCracked
+        ? (1 << crackedList.length) - 1
+        : usePads
+          ? (1 << padsList.length) - 1
+          : useBoulder
+            ? startBoulder
+            : 0;
+      startKey = packNonLinked(startPawns, startExtra);
+      unpackSlots(startKey, startPawns);
+    }
+
+    const startGKey = goalKeyFromState(startKey);
+
+    // 4. Exact layer-by-layer forward BFS.
+    const dist = new Map<number, number>([[startKey, 0]]);
+    const optPaths = new Map<number, number>([[startKey, 1]]);
+    const parentKey = new Map<number, number>([[startKey, -1]]);
+    const parentDir = new Map<number, number>([[startKey, -1]]);
+
+    const goalBestDepth = new Map<number, number>([[startGKey, 0]]);
+    const goalOptPaths = new Map<number, number>([[startGKey, 1]]);
+    const goalRepState = new Map<number, number>([[startGKey, startKey]]);
+
+    let frontier: number[] = [startKey];
+    let completedDepth = 0;
+    let capped = false;
+
+    for (let d = 0; d < bfsMaxDepth && frontier.length > 0; d++) {
+      const nextFrontier: number[] = [];
+      for (let fi = 0; fi < frontier.length; fi++) {
+        const u = frontier[fi];
+        const uPaths = optPaths.get(u)!;
+        for (let dirIdx = 0; dirIdx < 4; dirIdx++) {
+          const v = stepPacked(u, dirIdx);
+          if (v === u) continue;
+          const prevD = dist.get(v);
+          if (prevD === undefined) {
+            if (dist.size >= maxStatesPerBoard) {
+              capped = true;
+              break;
+            }
+            dist.set(v, d + 1);
+            optPaths.set(v, uPaths);
+            parentKey.set(v, u);
+            parentDir.set(v, dirIdx);
+            nextFrontier.push(v);
+          } else if (prevD === d + 1) {
+            const curP = optPaths.get(v)!;
+            if (curP < 8) optPaths.set(v, Math.min(8, curP + uPaths));
+          }
+        }
+        if (capped) break;
+      }
+      if (capped) break;
+
+      completedDepth = d + 1;
+      for (let ni = 0; ni < nextFrontier.length; ni++) {
+        const v = nextFrontier[ni];
+        const gKey = goalKeyFromState(v);
+        const gPrev = goalBestDepth.get(gKey);
+        const vPaths = optPaths.get(v)!;
+        if (gPrev === undefined) {
+          goalBestDepth.set(gKey, completedDepth);
+          goalOptPaths.set(gKey, vPaths);
+          goalRepState.set(gKey, v);
+        } else if (gPrev === completedDepth) {
+          const curGP = goalOptPaths.get(gKey)!;
+          if (curGP < 8) goalOptPaths.set(gKey, Math.min(8, curGP + vPaths));
+        }
+      }
+      frontier = nextFrontier;
+    }
+
+    if (completedDepth < minAcceptableOpt) continue;
+
+    // 5. Score candidate goals and verify exact gimmick usage with stepLevel.
+    const boardCandidates: {
+      gKey: number;
+      opt: number;
+      paths: number;
+      rep: number;
+      inRange: boolean;
+      distFromRange: number;
+      quickScore: number;
+      goalArr: number[];
+    }[] = [];
+
+    for (const [gKey, opt] of goalBestDepth.entries()) {
+      if (opt < minAcceptableOpt || opt > completedDepth) continue;
+      const inRange = opt >= targetMin && opt <= targetMax;
+      const distFromRange = inRange ? 0 : opt < targetMin ? targetMin - opt : opt - targetMax;
+      if (best?.inRange && !inRange) continue;
+      if (best && !best.inRange && distFromRange > best.distFromRange) continue;
+
+      const rep = goalRepState.get(gKey)!;
+      const goalArr = new Array<number>(numPawns);
+      for (let i = 0; i < numPawns; i++) {
+        goalArr[i] = (gKey >>> (bits * i)) & cellMask;
+      }
+
+      // Goals must sit on clean floor (never on bricks, lily pads, or water currents).
+      let badGoal = false;
+      for (let i = 0; i < numPawns; i++) {
+        if (forbiddenGoal[goalArr[i]]) {
+          badGoal = true;
+          break;
+        }
+      }
+      if (badGoal) continue;
+
+      let onGoalAtStart = 0;
+      for (const [l, r] of coloredGroups) {
+        for (let i = l; i < r; i++) {
+          for (let j = l; j < r; j++) {
+            if (startPawns[i] === goalArr[j]) {
+              onGoalAtStart++;
+              break;
+            }
+          }
+        }
+      }
+      if (numPawns >= 2 && onGoalAtStart > Math.floor((numPawns - 1) / 2)) continue;
+
+      const paths = goalOptPaths.get(gKey)!;
+      let quickScore = paths === 1 ? 45 : paths === 2 ? 32 : paths <= 4 ? 18 : 5;
+      quickScore += (numPawns - onGoalAtStart) * 5;
+      if (inRange) quickScore += 12;
+
+      let maxManh = 0;
+      for (const [l, r] of coloredGroups) {
+        for (let i = l; i < r; i++) {
+          let bestM = 99;
+          const sr = Math.floor(startPawns[i] / size);
+          const sc = startPawns[i] % size;
+          for (let j = l; j < r; j++) {
+            const m = Math.abs(sr - Math.floor(goalArr[j] / size)) + Math.abs(sc - (goalArr[j] % size));
+            if (m < bestM) bestM = m;
+          }
+          if (bestM > maxManh) maxManh = bestM;
+        }
+      }
+      if (opt > maxManh) quickScore += Math.min(20, (opt - maxManh) * 4);
+      quickScore += rng() * 3;
+
+      boardCandidates.push({ gKey, opt, paths, rep, inRange, distFromRange, quickScore, goalArr });
+    }
+
+    if (boardCandidates.length === 0) continue;
+    boardCandidates.sort((a, b) => a.distFromRange - b.distFromRange || b.quickScore - a.quickScore);
+
+    const wallList: number[] = [];
+    for (let i = 0; i < nCells; i++) {
+      if (walls[i]) wallList.push(i);
+    }
+
+    const evalLimit = Math.min(8, boardCandidates.length);
+    for (let ci = 0; ci < evalLimit; ci++) {
+      const cand = boardCandidates[ci];
+      const dirs: Direction[] = [];
+      let cur = cand.rep;
+      while (cur !== startKey) {
+        const dIdx = parentDir.get(cur)!;
+        dirs.push(DIR_CHAR[dIdx]);
+        cur = parentKey.get(cur)!;
+      }
+      dirs.reverse();
+      if (dirs.length !== cand.opt) continue;
+
+      const candLevel: LevelData = {
+        id: 1,
+        size,
+        opt: cand.opt,
+        solution: dirs.join(''),
+        walls: wallList,
+        pawns: startPawns.map((pos, idx) => [colors[idx], pos] as [number, number]),
+        goals: cand.goalArr.map((pos, idx) => [colors[idx], pos] as [number, number]),
+      };
+      if (useVines) candLevel.links = [[0, 1]];
+      if (useCracked) candLevel.cracked = crackedList.slice();
+      if (usePads) candLevel.pads = padsList.slice();
+      if (useCurrents) candLevel.currents = currentsList.slice();
+      if (useBoulder) candLevel.boulders = [startBoulder];
+
+      // Replay through the canonical stepLevel engine to confirm exact solve & gimmick engagement.
+      let pawns = createInitialPawns(candLevel);
+      let curCracked = candLevel.cracked ? candLevel.cracked.slice() : undefined;
+      let curPads = candLevel.pads ? candLevel.pads.slice() : undefined;
+      let curBoulders = candLevel.boulders ? candLevel.boulders.slice() : undefined;
+      let brokenCount = 0;
+      let sunkCount = 0;
+      let driftCount = 0;
+      let pushCount = 0;
+      let linkMoved = false;
+      let neutralMoved = false;
+      let validReplay = true;
+
+      for (let step = 0; step < dirs.length; step++) {
+        const prev0 = pawns[0].pos;
+        const out = stepLevel(candLevel, pawns, dirs[step], mode, curCracked, curPads, curBoulders);
+        if (!out.changed) {
+          validReplay = false;
+          break;
+        }
+        if (out.brokenCracked) brokenCount += out.brokenCracked.length;
+        if (out.sunkPads) sunkCount += out.sunkPads.length;
+        if (out.driftedIds && out.driftedIds.length > 0) driftCount++;
+        if (out.pushedBoulders) pushCount += out.pushedBoulders.length;
+        if (out.nextPawns[0].pos !== prev0) linkMoved = true;
+        if (numNeutral > 0) {
+          for (let ni = numPawns; ni < totalPawns; ni++) {
+            if (out.nextPawns[ni].pos !== pawns[ni].pos) neutralMoved = true;
+          }
+        }
+        pawns = out.nextPawns;
+        if (out.nextCracked) curCracked = out.nextCracked;
+        if (out.nextPads) curPads = out.nextPads;
+        if (out.nextBoulders) curBoulders = out.nextBoulders;
+        if (step < dirs.length - 1 && out.solved) {
+          validReplay = false;
+          break;
+        }
+        if (step === dirs.length - 1 && !out.solved) {
+          validReplay = false;
+          break;
+        }
+      }
+      if (!validReplay) continue;
+
+      // Require every selected gimmick to actually participate in the optimal solution.
+      if (useVines && !linkMoved) continue;
+      if (useCracked && brokenCount === 0) continue;
+      if (usePads && sunkCount === 0) continue;
+      if (useCurrents && driftCount === 0) continue;
+      if (useBoulder && pushCount === 0) continue;
+
+      let score = cand.quickScore;
+      score += Math.min(15, brokenCount * 6 + sunkCount * 6 + driftCount * 4 + pushCount * 5);
+      if (numNeutral > 0) score += neutralMoved ? 16 : -25;
+
+      const isBetter =
+        !best ||
+        (cand.inRange && !best.inRange) ||
+        (cand.inRange === best.inRange && cand.distFromRange < best.distFromRange) ||
+        (cand.inRange === best.inRange && cand.distFromRange === best.distFromRange && score > best.score);
+
+      if (isBetter) {
+        best = { level: candLevel, score, inRange: cand.inRange, distFromRange: cand.distFromRange };
+      }
+    }
+  }
+
+  if (!best) {
+    if (minAcceptableOpt > 1) {
+      return generateGimmickLevel(params, {
+        seed: (seed + 1337) >>> 0,
+        timeBudgetMs: 500,
+        minAcceptableOpt: 1,
+      });
+    }
+    throw new Error('Could not generate a solvable puzzle for these settings.');
+  }
+
+  return {
+    level: best.level,
+    mode,
+    biomes: customBiomesForParams(params),
+    exactMatch: best.inRange,
+    attempts,
+    elapsedMs: Math.round(performance.now() - t0),
+  };
+}
+
+/**
  * On-the-fly exact-optimal random level generator.
  * Uses bounded forward BFS with canonical goal-state tracking so every candidate
  * comes with a mathematically verified exact optimal solution length.
@@ -359,6 +1302,9 @@ export function generateCustomLevel(
 ): CustomGenResult {
   const t0 = performance.now();
   const params = normalizeCustomParams(rawParams);
+  if (params.vines || params.cracked || params.pads || params.currents || params.boulder) {
+    return generateGimmickLevel(params, options);
+  }
   const [targetMin, targetMax] = getTargetLengthRange(params);
   const minAcceptableOpt = options?.minAcceptableOpt ?? 3;
   const { mode, size, numPawns, numColors, numNeutral } = params;
@@ -684,6 +1630,7 @@ export function generateCustomLevel(
   return {
     level,
     mode,
+    biomes: customBiomesForParams(params),
     exactMatch: best.inRange,
     attempts,
     elapsedMs: Math.round(performance.now() - t0),

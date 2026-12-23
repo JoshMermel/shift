@@ -90,6 +90,7 @@ export class BoardView {
     this.root.classList.toggle('biome-swamp', primaryBiome === 'swamp');
     this.root.classList.toggle('biome-tidepool', primaryBiome === 'tidepool');
     this.root.classList.toggle('biome-mines', primaryBiome === 'mines');
+    this.root.classList.toggle('has-forest', hasForest);
     this.root.classList.toggle('grid-large', size >= 7);
 
     this.gridEl.innerHTML = '';

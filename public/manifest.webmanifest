@@ -1,7 +1,7 @@
 {
   "name": "SHIFT",
   "short_name": "SHIFT",
-  "description": "Minimalist grid puzzle game with Classic, Ice, and Custom modes.",
+  "description": "Minimalist grid puzzle game with 8 distinct biomes and a Custom on-the-fly puzzle generator.",
   "id": "./",
   "start_url": "./",
   "scope": "./",

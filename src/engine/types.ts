@@ -119,11 +119,22 @@ export interface CustomGenParams {
   numNeutral: number;
   lengthPreset: LengthPreset;
   exactLength: number;
+  /** Optional Forest vine-linked dot pair */
+  vines?: boolean;
+  /** Optional Temple one-use crumbling bricks */
+  cracked?: boolean;
+  /** Optional Swamp sinking lily pads */
+  pads?: boolean;
+  /** Optional Tide Pool directional water currents */
+  currents?: boolean;
+  /** Optional Mines pushable stone boulder */
+  boulder?: boolean;
 }
 
 export interface CustomGenResult {
   level: LevelData;
   mode: GameMode;
+  biomes: Biome[];
   exactMatch: boolean;
   attempts: number;
   elapsedMs: number;

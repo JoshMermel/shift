@@ -8,7 +8,12 @@ import rawTempleCampaign from './data/temple_books.json';
 import rawTidePoolCampaign from './data/tidepool_books.json';
 import { sound } from './engine/audio';
 import { computeOptimalHint, createInitialPawns, isSolved, stepLevel } from './engine/game';
-import { generateCustomLevel, maxTotalPawnsForSize, normalizeCustomParams } from './engine/generator';
+import {
+  customBiomesForParams,
+  generateCustomLevel,
+  maxTotalPawnsForParams,
+  normalizeCustomParams,
+} from './engine/generator';
 import type { GeneratorRequest, GeneratorResponse } from './engine/generator.worker';
 import { haptics } from './engine/haptics';
 import { evaluateTier, isBetterTier, nextTierPrompt, tierBadgeText, tierLabel } from './engine/scoring';
@@ -208,6 +213,11 @@ class ShiftApp {
     numNeutral: 0,
     lengthPreset: 'medium',
     exactLength: 10,
+    vines: false,
+    cracked: false,
+    pads: false,
+    currents: false,
+    boulder: false,
   };
   private customPuzzle: CustomGenResult | null = null;
   private customCounter = 0;
@@ -264,9 +274,17 @@ class ShiftApp {
       if (!raw) return null;
       const parsed = JSON.parse(raw) as Partial<SavedCustomSession>;
       if (!parsed || !parsed.puzzle || !parsed.puzzle.level || !parsed.params) return null;
+      const normParams = normalizeCustomParams(parsed.params);
+      const puzzle: CustomGenResult = {
+        ...parsed.puzzle,
+        biomes:
+          Array.isArray(parsed.puzzle.biomes) && parsed.puzzle.biomes.length > 0
+            ? parsed.puzzle.biomes
+            : customBiomesForParams(normParams),
+      };
       return {
-        params: normalizeCustomParams(parsed.params),
-        puzzle: parsed.puzzle,
+        params: normParams,
+        puzzle,
         counter: typeof parsed.counter === 'number' && parsed.counter > 0 ? parsed.counter : 1,
         best: parsed.best ?? null,
       };
@@ -519,7 +537,10 @@ class ShiftApp {
       return {
         level: this.customPuzzle.level,
         mode: this.customPuzzle.mode,
-        biomes: [modeToDefaultBiome(this.customPuzzle.mode)],
+        biomes:
+          this.customPuzzle.biomes && this.customPuzzle.biomes.length > 0
+            ? this.customPuzzle.biomes
+            : customBiomesForParams(this.customParams),
       };
     }
     return null;
@@ -886,22 +907,26 @@ class ShiftApp {
     this.clearDriftTimer();
     const prevCracked = this.currentCracked();
     const prevPads = this.currentPads();
+    const prevBoulders = this.currentBoulders();
     this.historyIndex++;
     const nextCracked = this.currentCracked();
     const nextPads = this.currentPads();
+    const nextBoulders = this.currentBoulders();
     const broken = prevCracked.filter((c) => !nextCracked.includes(c));
     const sunk = prevPads.filter((p) => !nextPads.includes(p));
+    const pushedBoulder = nextBoulders.some((b, i) => b !== prevBoulders[i]);
     this.boardView?.clearHint();
     this.boardView?.updatePawns(this.currentPawns(), [], null);
     this.boardView?.updateCracked(nextCracked, broken);
     this.boardView?.updatePads(nextPads, sunk);
-    this.boardView?.updateBoulders(this.currentBoulders());
+    this.boardView?.updateBoulders(nextBoulders);
     if (isSolved(ctx.level, this.currentPawns())) {
       this.completeSolve(ctx.level, ctx.mode, ctx.biomes);
     } else {
       sound.playMove(this.historyIndex - 1, false, ctx.biomes);
       if (broken.length > 0) sound.playShatter();
       else if (sunk.length > 0) sound.playSink();
+      else if (pushedBoulder) sound.playBoulderPush();
       this.updatePlayHud();
     }
   }
@@ -1412,7 +1437,7 @@ class ShiftApp {
             <div class="bp-card-head">
               <span class="bp-card-name">Custom Generator</span>
             </div>
-            <div class="bp-card-blurb">Build a fresh puzzle on demand — pick physics, size, dots, colors, and length.</div>
+            <div class="bp-card-blurb">Build a fresh puzzle on demand — mix physics, gimmicks, size, dots, and length.</div>
           </button>
         </div>
       `;
@@ -1617,6 +1642,11 @@ class ShiftApp {
             <button class="text-btn" data-close-modal>Done</button>
           </div>
           <div class="modal-scroll" data-custom-modal-body></div>
+          <div class="gen-modal-footer">
+            <button type="button" class="btn-primary gen-submit" data-generate-custom ${this.customGenerating ? 'disabled' : ''}>
+              ${this.customGenerating ? 'Generating…' : 'Generate Puzzle'}
+            </button>
+          </div>
         </div>
       </div>
     `;
@@ -1628,8 +1658,9 @@ class ShiftApp {
 
     const p = normalizeCustomParams(this.customParams);
     this.customParams = p;
-    const maxTotal = maxTotalPawnsForSize(p.size);
+    const maxTotal = maxTotalPawnsForParams(p);
     const maxColored = Math.min(5, maxTotal);
+    const minColored = p.vines ? 2 : 1;
     const maxNeutral = Math.min(2, Math.max(0, maxTotal - p.numPawns));
 
     const seg = (group: string, options: { value: string; label: string; active: boolean; disabled?: boolean }[]) =>
@@ -1652,13 +1683,41 @@ class ShiftApp {
       [3, 4, 5, 6, 7].map((s) => ({ value: String(s), label: `${s}×${s}`, active: p.size === s }))
     );
 
+    const gimmickDefs: { key: 'vines' | 'cracked' | 'pads' | 'currents' | 'boulder'; label: string }[] = [
+      { key: 'vines', label: 'Vines' },
+      { key: 'cracked', label: 'Bricks' },
+      { key: 'pads', label: 'Pads' },
+      { key: 'currents', label: 'Currents' },
+      { key: 'boulder', label: 'Boulder' },
+    ];
+    const gimmicksDisabled = p.size < 4;
+    const activeGimmickNames: string[] = [];
+    if (p.vines) activeGimmickNames.push('Vine-linked pair');
+    if (p.cracked) activeGimmickNames.push('Crumbling bricks');
+    if (p.pads) activeGimmickNames.push('Sinking lily pads');
+    if (p.currents) activeGimmickNames.push('Water currents');
+    if (p.boulder) activeGimmickNames.push('Pushable boulder');
+    const gimmicksHint = gimmicksDisabled
+      ? 'Available on 4×4+ boards'
+      : activeGimmickNames.length > 0
+        ? activeGimmickNames.join(' + ')
+        : 'Optional · Vines+Bricks or Currents+Boulder combine';
+    const gimmicksPills = `<div class="gimmick-pills">${gimmickDefs
+      .map((g) => {
+        const active = Boolean(p[g.key]);
+        return `<button type="button" class="gimmick-pill ${active ? 'is-active' : ''}" data-gen-gimmick="${g.key}" aria-pressed="${active}" ${
+          gimmicksDisabled ? 'disabled' : ''
+        }>${g.label}</button>`;
+      })
+      .join('')}</div>`;
+
     const pawnsSeg = seg(
       'pawns',
       [1, 2, 3, 4, 5].map((n) => ({
         value: String(n),
         label: String(n),
         active: p.numPawns === n,
-        disabled: n > maxColored,
+        disabled: n < minColored || n > maxColored,
       }))
     );
 
@@ -1729,6 +1788,13 @@ class ShiftApp {
           <div><div class="gen-label">Board size</div></div>
           ${sizeSeg}
         </div>
+        <div class="gen-row gen-row-stack">
+          <div>
+            <div class="gen-label">Gimmicks</div>
+            <div class="gen-hint">${gimmicksHint}</div>
+          </div>
+          ${gimmicksPills}
+        </div>
         <div class="gen-row">
           <div><div class="gen-label">Colored dots</div></div>
           ${pawnsSeg}
@@ -1764,11 +1830,6 @@ class ShiftApp {
         </div>
         ${exactRow}
         ${errHtml}
-        <div class="gen-footer">
-          <button type="button" class="btn-primary gen-submit" data-generate-custom ${this.customGenerating ? 'disabled' : ''}>
-            ${this.customGenerating ? 'Generating…' : 'Generate Puzzle'}
-          </button>
-        </div>
       </div>
     `;
 
@@ -1786,6 +1847,24 @@ class ShiftApp {
     });
     body.querySelectorAll<HTMLButtonElement>('[data-gen-size]').forEach((btn) => {
       btn.addEventListener('click', () => update({ size: Number(btn.dataset.genSize) }));
+    });
+    body.querySelectorAll<HTMLButtonElement>('[data-gen-gimmick]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.genGimmick as 'vines' | 'cracked' | 'pads' | 'currents' | 'boulder';
+        const turningOn = !this.customParams[key];
+        if (!turningOn) {
+          update({ [key]: false });
+          return;
+        }
+        // Smart auto-swap: clear conflicting gimmick families while preserving compatible pairs.
+        if (key === 'vines' || key === 'cracked') {
+          update({ [key]: true, pads: false, currents: false, boulder: false });
+        } else if (key === 'pads') {
+          update({ pads: true, vines: false, cracked: false, currents: false, boulder: false });
+        } else {
+          update({ [key]: true, vines: false, cracked: false, pads: false });
+        }
+      });
     });
     body.querySelectorAll<HTMLButtonElement>('[data-gen-pawns]').forEach((btn) => {
       btn.addEventListener('click', () => update({ numPawns: Number(btn.dataset.genPawns) }));
@@ -1825,10 +1904,6 @@ class ShiftApp {
         }
         this.requestCustomPuzzle();
       }
-    });
-
-    body.querySelector('[data-generate-custom]')?.addEventListener('click', () => {
-      this.requestCustomPuzzle();
     });
   }
 
@@ -1907,11 +1982,19 @@ class ShiftApp {
         </div>
       `;
       bestText = this.customBest ? `${this.customBest.bestMoves} ${tierBadgeText(this.customBest.tier)}` : '—';
+      const gimmickTags = [
+        p.vines ? 'Vines' : '',
+        p.cracked ? 'Bricks' : '',
+        p.pads ? 'Pads' : '',
+        p.currents ? 'Currents' : '',
+        p.boulder ? 'Boulder' : '',
+      ].filter(Boolean);
       const parts = [
         ctx.mode === 'ice' ? 'Ice' : 'Classic',
         `${ctx.level.size}×${ctx.level.size}`,
         `${p.numPawns} dot${p.numPawns === 1 ? '' : 's'}`,
         p.numNeutral > 0 ? `+ ${p.numNeutral} ○` : '',
+        gimmickTags.join(' + '),
         !this.customPuzzle.exactMatch ? 'closest length' : '',
       ].filter(Boolean);
       ruleNote = parts.join(' · ');
@@ -1987,6 +2070,7 @@ class ShiftApp {
     });
     this.root.querySelector('[data-open-browse]')?.addEventListener('click', () => this.openModal('browse'));
     this.root.querySelector('[data-open-custom]')?.addEventListener('click', () => this.openModal('custom'));
+    this.root.querySelector('[data-generate-custom]')?.addEventListener('click', () => this.requestCustomPuzzle());
 
     if (!isCustom && this.active.kind === 'book') {
       const { bookId, levelId } = this.active;
