@@ -1,6 +1,6 @@
 import { isGoalCellForColor } from '../engine/game';
 import type { Biome, Direction, GameMode, LevelData, PawnState } from '../engine/types';
-import { PALETTE } from './colors';
+import { getPalette } from './colors';
 
 const BUMP_OFFSET: Record<Direction, [number, number]> = {
   U: [0, -7],
@@ -32,6 +32,8 @@ export class BoardView {
   private pawnsLayer: HTMLDivElement;
   private hintOverlay: HTMLDivElement;
   private pawnEls = new Map<number, HTMLDivElement>();
+  private coloredPawnEls: { el: HTMLDivElement; color: number }[] = [];
+  private coloredGoalEls: { el: HTMLDivElement; color: number }[] = [];
   private boulderEls: HTMLDivElement[] = [];
   private crackedEls = new Map<number, HTMLDivElement>();
   private padEls = new Map<number, HTMLDivElement>();
@@ -60,6 +62,16 @@ export class BoardView {
   setColorBlind(enabled: boolean): void {
     this.colorBlind = enabled;
     this.root.classList.toggle('color-blind', enabled);
+    const palette = getPalette(enabled);
+    for (const item of this.coloredGoalEls) {
+      const spec = palette[item.color % palette.length];
+      item.el.style.setProperty('--goal-bg', spec.goalBg);
+      item.el.style.setProperty('--goal-border', spec.goalBorder);
+    }
+    for (const item of this.coloredPawnEls) {
+      const spec = palette[item.color % palette.length];
+      item.el.style.setProperty('--pawn-color', spec.pawn);
+    }
   }
 
   mountLevel(
@@ -96,6 +108,8 @@ export class BoardView {
     this.gridEl.innerHTML = '';
     this.crackedEls.clear();
     this.padEls.clear();
+    this.coloredGoalEls = [];
+    const palette = getPalette(this.colorBlind);
     const wallSet = new Set(level.walls);
     const allCrackedSet = new Set(level.cracked ?? []);
     const intactSet = new Set(intactCracked ?? level.cracked ?? []);
@@ -120,10 +134,11 @@ export class BoardView {
         if (c < size - 1 && wallSet.has(r * size + (c + 1))) cell.classList.add('wall-join-r');
       } else if (goalColorByPos.has(pos)) {
         const colIdx = goalColorByPos.get(pos)!;
-        const spec = PALETTE[colIdx % PALETTE.length];
+        const spec = palette[colIdx % palette.length];
         cell.classList.add('cell-goal');
         cell.style.setProperty('--goal-bg', spec.goalBg);
         cell.style.setProperty('--goal-border', spec.goalBorder);
+        this.coloredGoalEls.push({ el: cell, color: colIdx });
         const pip = document.createElement('span');
         pip.className = 'goal-pip';
         cell.appendChild(pip);
@@ -194,6 +209,7 @@ export class BoardView {
 
     this.pawnsLayer.innerHTML = '';
     this.pawnEls.clear();
+    this.coloredPawnEls = [];
     this.boulderEls = [];
     this.linkRefs = [];
 
@@ -230,11 +246,14 @@ export class BoardView {
 
     for (const p of pawns) {
       const isNeutral = p.color < 0;
-      const spec = isNeutral ? null : PALETTE[p.color % PALETTE.length];
+      const spec = isNeutral ? null : palette[p.color % palette.length];
       const el = document.createElement('div');
       el.className = 'pawn-slot';
       if (isNeutral) el.classList.add('pawn-neutral');
-      if (spec) el.style.setProperty('--pawn-color', spec.pawn);
+      if (spec) {
+        el.style.setProperty('--pawn-color', spec.pawn);
+        this.coloredPawnEls.push({ el, color: p.color });
+      }
 
       const disc = document.createElement('div');
       disc.className = 'pawn-disc';

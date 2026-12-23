@@ -7,8 +7,8 @@ export interface ColorSpec {
 }
 
 /**
- * High-contrast flat matte 5-color palette designed for crisp separation
- * against a solid black board and light-gray wall blocks.
+ * High-contrast flat matte 5-color default palette designed for crisp separation
+ * against dark biome boards and light stone walls.
  */
 export const PALETTE: ColorSpec[] = [
   {
@@ -47,3 +47,49 @@ export const PALETTE: ColorSpec[] = [
     symbol: '★',
   },
 ];
+
+/**
+ * Okabe-Ito color-blind-safe 5-color palette (maximally separable under deuteranopia,
+ * protanopia, and tritanopia), paired with matching dot/goal shapes in Color-blind mode.
+ */
+export const COLORBLIND_PALETTE: ColorSpec[] = [
+  {
+    name: 'Sky Blue',
+    pawn: '#56b4e9',
+    goalBg: '#0c3247',
+    goalBorder: '#56b4e9',
+    symbol: '●',
+  },
+  {
+    name: 'Orange',
+    pawn: '#e69f00',
+    goalBg: '#472f05',
+    goalBorder: '#e69f00',
+    symbol: '▲',
+  },
+  {
+    name: 'Teal',
+    pawn: '#009e73',
+    goalBg: '#063b2b',
+    goalBorder: '#009e73',
+    symbol: '■',
+  },
+  {
+    name: 'Yellow',
+    pawn: '#f0e442',
+    goalBg: '#454008',
+    goalBorder: '#f0e442',
+    symbol: '◆',
+  },
+  {
+    name: 'Pink',
+    pawn: '#cc79a7',
+    goalBg: '#421a31',
+    goalBorder: '#cc79a7',
+    symbol: '★',
+  },
+];
+
+export function getPalette(colorBlind: boolean): ColorSpec[] {
+  return colorBlind ? COLORBLIND_PALETTE : PALETTE;
+}

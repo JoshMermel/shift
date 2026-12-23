@@ -1,0 +1,122 @@
+import rawCavesCampaign from './books.json';
+import rawDesertCampaign from './desert_books.json';
+import rawForestCampaign from './forest_books.json';
+import rawIceCampaign from './ice_books.json';
+import rawMinesCampaign from './mines_books.json';
+import rawSwampCampaign from './swamp_books.json';
+import rawTempleCampaign from './temple_books.json';
+import rawTidePoolCampaign from './tidepool_books.json';
+import type { Biome, BookData, CampaignData, GameMode, LevelData } from '../engine/types';
+
+export const cavesBooks: BookData[] = (rawCavesCampaign as unknown as CampaignData).books;
+export const iceBooks: BookData[] = (rawIceCampaign as unknown as CampaignData).books;
+export const forestBooks: BookData[] = (rawForestCampaign as unknown as CampaignData).books;
+export const templeBooks: BookData[] = (rawTempleCampaign as unknown as CampaignData).books;
+export const desertBooks: BookData[] = (rawDesertCampaign as unknown as CampaignData).books;
+export const swampBooks: BookData[] = (rawSwampCampaign as unknown as CampaignData).books;
+export const tidePoolBooks: BookData[] = (rawTidePoolCampaign as unknown as CampaignData).books;
+export const minesBooks: BookData[] = (rawMinesCampaign as unknown as CampaignData).books;
+
+export const allBooks: BookData[] = [
+  ...cavesBooks,
+  ...iceBooks,
+  ...forestBooks,
+  ...templeBooks,
+  ...desertBooks,
+  ...swampBooks,
+  ...tidePoolBooks,
+  ...minesBooks,
+];
+
+export interface BiomeMeta {
+  id: Biome;
+  name: string;
+  blurb: string;
+  rule: string;
+}
+
+export const BIOMES: readonly BiomeMeta[] = [
+  {
+    id: 'caves',
+    name: 'Caves',
+    blurb: 'All dots shift 1 step together',
+    rule: 'All dots move 1 step together unless blocked.',
+  },
+  {
+    id: 'ice',
+    name: 'Ice',
+    blurb: 'Dots slide until blocked',
+    rule: 'Dots slide until blocked by a wall, edge, or another dot.',
+  },
+  {
+    id: 'forest',
+    name: 'Forest',
+    blurb: 'Vine-linked dots move as one',
+    rule: 'Vine-linked dots move together as one rigid piece.',
+  },
+  {
+    id: 'temple',
+    name: 'Temple',
+    blurb: 'Crumbling bricks shatter after one hit',
+    rule: 'Crumbling bricks stop a dot once, then shatter.',
+  },
+  {
+    id: 'desert',
+    name: 'Desert',
+    blurb: 'Neutral ○ dots act as roving brakes',
+    rule: 'Neutral ○ dots move with colored dots, with no goal of their own.',
+  },
+  {
+    id: 'swamp',
+    name: 'Swamp',
+    blurb: 'Lily pads sink into water once left',
+    rule: 'Lily pads sink into impassable water once left unoccupied.',
+  },
+  {
+    id: 'tidepool',
+    name: 'Tide Pool',
+    blurb: 'Currents drift resting dots 1 cell',
+    rule: 'After each move, dots resting on a current drift 1 cell along its arrow.',
+  },
+  {
+    id: 'mines',
+    name: 'Mines',
+    blurb: 'Shove heavy boulders 1 cell',
+    rule: 'Heavy boulders stay put like walls until a dot shoves them 1 cell.',
+  },
+];
+
+export function modeToDefaultBiome(mode: GameMode): Biome {
+  return mode === 'ice' ? 'ice' : 'caves';
+}
+
+export function bookPrimaryBiome(book: BookData): Biome {
+  return book.biome ?? modeToDefaultBiome(book.mode);
+}
+
+export function bookBiomes(book: BookData): Biome[] {
+  const list: Biome[] = [bookPrimaryBiome(book)];
+  if (book.alsoIn) {
+    for (const extra of book.alsoIn) {
+      if (!list.includes(extra)) list.push(extra);
+    }
+  }
+  return list;
+}
+
+export function booksInBiome(biome: Biome): BookData[] {
+  return allBooks.filter((b) => bookBiomes(b).includes(biome));
+}
+
+export function biomeName(biome: Biome): string {
+  return BIOMES.find((b) => b.id === biome)?.name ?? 'Caves';
+}
+
+export function getBookById(bookId: number): BookData {
+  return allBooks.find((b) => b.id === bookId) ?? cavesBooks[0];
+}
+
+export function getLevelInBook(bookId: number, levelId: number): LevelData {
+  const book = getBookById(bookId);
+  return book.levels.find((l) => l.id === levelId) ?? book.levels[0];
+}

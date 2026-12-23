@@ -70,10 +70,27 @@ On the victory card, press `N` / `Enter` / `Space` for the next level (or a new 
 ```bash
 npm install
 npm run dev      # Start local dev server
-npm test         # Verify all 3,600 campaign puzzles, live hint solvers, and custom generator
+npm test         # Verify all 3,600 campaign puzzles, live hints, custom generator, and site invariants
 npm run build    # Type-check and build production bundle into dist/
+npm run check    # Run full test suite + production build
 npm run preview  # Preview the production build locally
 ```
+
+## Layout
+
+| Path | Purpose |
+| --- | --- |
+| `src/engine/game.ts`, `src/engine/types.ts` | Canonical physics (`stepLevel`) and exact live optimal hint solvers (A\* / BFS across all 8 biomes & hybrids) |
+| `src/engine/generator.ts`, `src/engine/generator.worker.ts` | On-the-fly exact-optimal custom puzzle generator (plain + gimmicks + hybrids) running in a Web Worker |
+| `src/engine/audio.ts`, `src/engine/haptics.ts` | Pure Web Audio 8-biome instrument synthesizer + cross-biome duets and mobile micro-haptics |
+| `src/engine/scoring.ts`, `src/engine/storage.ts` | Hidden-par reward tiers and content-hashed `localStorage` persistence (with legacy save migration) |
+| `src/data/biomes.ts`, `src/data/*.json` | Biome registry and all 36 campaign books (3,600 original puzzles) |
+| `src/ui/boardView.ts`, `src/ui/modals.ts`, `src/ui/colors.ts` | Flat DOM/SVG board renderer, modal views (Biome Picker, Browse, Custom Generator, Settings), default & Okabe-Ito color-blind palettes |
+| `src/main.ts`, `src/styles.css` | Board-first app controller, keyboard/Vim/swipe input, `.inert` focus management, and flat light/dark CSS themes |
+| `src/engine/game.test.ts`, `tests/site.test.ts` | Automated campaign verification, double-ablation gates, custom generator tests, and site/asset/a11y checks |
+| `vite.config.ts`, `public/` | Chunked Vite build, automatic offline PWA service worker (`sw.js`), manifest, icons, and 1200×630 Open Graph preview |
+| `docs/architecture.md`, `AGENTS.md` | Architecture map, 30-bit state packing guide, and project conventions |
+| `tools/*.cpp` | Offline C++17 exact-BFS campaign book generators |
 
 ## Deploying to GitHub Pages
 

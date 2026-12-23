@@ -1,24 +1,21 @@
-import rawCavesCampaign from './data/books.json';
-import rawDesertCampaign from './data/desert_books.json';
-import rawForestCampaign from './data/forest_books.json';
-import rawIceCampaign from './data/ice_books.json';
-import rawMinesCampaign from './data/mines_books.json';
-import rawSwampCampaign from './data/swamp_books.json';
-import rawTempleCampaign from './data/temple_books.json';
-import rawTidePoolCampaign from './data/tidepool_books.json';
+import {
+  allBooks,
+  biomeName,
+  bookBiomes,
+  bookPrimaryBiome,
+  booksInBiome,
+  cavesBooks,
+  getBookById,
+  getLevelInBook,
+} from './data/biomes';
 import { sound } from './engine/audio';
 import { computeOptimalHint, createInitialPawns, isSolved, stepLevel } from './engine/game';
-import {
-  customBiomesForParams,
-  generateCustomLevel,
-  maxTotalPawnsForParams,
-  normalizeCustomParams,
-} from './engine/generator';
+import { customBiomesForParams, generateCustomLevel, normalizeCustomParams } from './engine/generator';
 import type { GeneratorRequest, GeneratorResponse } from './engine/generator.worker';
 import { haptics } from './engine/haptics';
 import { evaluateTier, isBetterTier, nextTierPrompt, tierBadgeText, tierLabel } from './engine/scoring';
 import {
-  levelKey,
+  getLevelProgress,
   loadBookLevelMap,
   loadLastPlayed,
   loadProgress,
@@ -31,13 +28,10 @@ import {
 } from './engine/storage';
 import type {
   Biome,
-  BookData,
-  CampaignData,
   CustomGenParams,
   CustomGenResult,
   Direction,
   GameMode,
-  LengthPreset,
   LevelData,
   LevelProgress,
   PawnState,
@@ -46,110 +40,16 @@ import type {
   ThemeMode,
 } from './engine/types';
 import { BoardView } from './ui/boardView';
+import {
+  renderBookPickerBody,
+  renderBookPickerModalShell,
+  renderBrowseBody,
+  renderBrowseModalShell,
+  renderCustomBody,
+  renderCustomModalShell,
+  renderSettingsModalShell,
+} from './ui/modals';
 import './styles.css';
-
-const cavesBooks: BookData[] = (rawCavesCampaign as unknown as CampaignData).books;
-const iceBooks: BookData[] = (rawIceCampaign as unknown as CampaignData).books;
-const forestBooks: BookData[] = (rawForestCampaign as unknown as CampaignData).books;
-const templeBooks: BookData[] = (rawTempleCampaign as unknown as CampaignData).books;
-const desertBooks: BookData[] = (rawDesertCampaign as unknown as CampaignData).books;
-const swampBooks: BookData[] = (rawSwampCampaign as unknown as CampaignData).books;
-const tidePoolBooks: BookData[] = (rawTidePoolCampaign as unknown as CampaignData).books;
-const minesBooks: BookData[] = (rawMinesCampaign as unknown as CampaignData).books;
-const allBooks: BookData[] = [
-  ...cavesBooks,
-  ...iceBooks,
-  ...forestBooks,
-  ...templeBooks,
-  ...desertBooks,
-  ...swampBooks,
-  ...tidePoolBooks,
-  ...minesBooks,
-];
-
-interface BiomeMeta {
-  id: Biome;
-  name: string;
-  blurb: string;
-  rule: string;
-}
-
-const BIOMES: readonly BiomeMeta[] = [
-  {
-    id: 'caves',
-    name: 'Caves',
-    blurb: 'All dots shift 1 step together',
-    rule: 'All dots move 1 step together unless blocked.',
-  },
-  {
-    id: 'ice',
-    name: 'Ice',
-    blurb: 'Dots slide until blocked',
-    rule: 'Dots slide until blocked by a wall, edge, or another dot.',
-  },
-  {
-    id: 'forest',
-    name: 'Forest',
-    blurb: 'Vine-linked dots move as one',
-    rule: 'Vine-linked dots move together as one rigid piece.',
-  },
-  {
-    id: 'temple',
-    name: 'Temple',
-    blurb: 'Crumbling bricks shatter after one hit',
-    rule: 'Crumbling bricks stop a dot once, then shatter.',
-  },
-  {
-    id: 'desert',
-    name: 'Desert',
-    blurb: 'Neutral ○ dots act as roving brakes',
-    rule: 'Neutral ○ dots move with colored dots, with no goal of their own.',
-  },
-  {
-    id: 'swamp',
-    name: 'Swamp',
-    blurb: 'Lily pads sink into water once left',
-    rule: 'Lily pads sink into impassable water once left unoccupied.',
-  },
-  {
-    id: 'tidepool',
-    name: 'Tide Pool',
-    blurb: 'Currents drift resting dots 1 cell',
-    rule: 'After each move, dots resting on a current drift 1 cell along its arrow.',
-  },
-  {
-    id: 'mines',
-    name: 'Mines',
-    blurb: 'Shove heavy boulders 1 cell',
-    rule: 'Heavy boulders stay put like walls until a dot shoves them 1 cell.',
-  },
-];
-
-function modeToDefaultBiome(mode: GameMode): Biome {
-  return mode === 'ice' ? 'ice' : 'caves';
-}
-
-function bookPrimaryBiome(book: BookData): Biome {
-  return book.biome ?? modeToDefaultBiome(book.mode);
-}
-
-function bookBiomes(book: BookData): Biome[] {
-  const list: Biome[] = [bookPrimaryBiome(book)];
-  if (book.alsoIn) {
-    for (const extra of book.alsoIn) {
-      if (!list.includes(extra)) list.push(extra);
-    }
-  }
-  return list;
-}
-
-function booksInBiome(biome: Biome): BookData[] {
-  return allBooks.filter((b) => bookBiomes(b).includes(biome));
-}
-
-function biomeName(biome: Biome): string {
-  return BIOMES.find((b) => b.id === biome)?.name ?? 'Caves';
-}
 
 type ActivePuzzle =
   | { kind: 'book'; bookId: number; levelId: number }
@@ -187,10 +87,11 @@ class ShiftApp {
   private root: HTMLElement;
   private active: ActivePuzzle = { kind: 'book', bookId: cavesBooks[0].id, levelId: 1 };
   private activeModal: ActiveModal = null;
+  private modalReturnFocus: HTMLElement | null = null;
   private pickerBiome: Biome | null = null;
   private browseNote: string | null = null;
 
-  private progress: ProgressMap = loadProgress();
+  private progress: ProgressMap = loadProgress(allBooks);
   private settings: SettingsState = loadSettings();
   private bookLevelMap: Record<number, number> = loadBookLevelMap();
 
@@ -204,7 +105,6 @@ class ShiftApp {
   private winTimer: number | null = null;
   private driftTimer: number | null = null;
 
-  // Custom generator state
   private customParams: CustomGenParams = {
     mode: 'classic',
     size: 4,
@@ -239,6 +139,7 @@ class ShiftApp {
     window.addEventListener('popstate', () => {
       this.cancelPendingGeneration();
       this.activeModal = null;
+      this.modalReturnFocus = null;
       this.pickerBiome = null;
       this.restoreFromHash();
     });
@@ -294,9 +195,7 @@ class ShiftApp {
   }
 
   private currentRouteHash(): string {
-    if (this.active.kind === 'custom') {
-      return '#/custom/play';
-    }
+    if (this.active.kind === 'custom') return '#/custom/play';
     return `#/book/${this.active.bookId}/level/${this.active.levelId}`;
   }
 
@@ -304,11 +203,8 @@ class ShiftApp {
     const target = this.currentRouteHash();
     if (window.location.hash === target) return;
     try {
-      if (mode === 'push') {
-        window.history.pushState(null, '', target);
-      } else {
-        window.history.replaceState(null, '', target);
-      }
+      if (mode === 'push') window.history.pushState(null, '', target);
+      else window.history.replaceState(null, '', target);
     } catch {
       // Ignore history restrictions
     }
@@ -318,15 +214,13 @@ class ShiftApp {
     const saved = loadLastPlayed();
     if (saved) {
       const book = allBooks.find((b) => b.id === saved.bookId);
-      if (book && book.levels.some((l) => l.id === saved.levelId)) {
-        return saved;
-      }
+      if (book && book.levels.some((l) => l.id === saved.levelId)) return saved;
     }
     return { bookId: cavesBooks[0].id, levelId: 1 };
   }
 
   private savedLevelForBook(bookId: number): number {
-    const book = this.getBook(bookId);
+    const book = getBookById(bookId);
     const saved = this.bookLevelMap[bookId];
     if (saved && book.levels.some((l) => l.id === saved)) return saved;
     return 1;
@@ -373,11 +267,9 @@ class ShiftApp {
       }
     }
 
-    // Fallback: open last-played book & level directly (board-first!)
     const def = this.defaultBookAndLevel();
     this.startLevel(def.bookId, def.levelId, 'replace');
 
-    // Legacy / direct biome & custom hashes open the matching modal right over the board
     const biomeHashMap: Record<string, Biome> = {
       '#/caves': 'caves',
       '#/classic': 'caves',
@@ -429,11 +321,8 @@ class ShiftApp {
       const dy = e.clientY - startY;
       if (Math.hypot(dx, dy) < 24) return;
       fired = true;
-      if (Math.abs(dx) > Math.abs(dy)) {
-        this.applyMove(dx > 0 ? 'R' : 'L');
-      } else {
-        this.applyMove(dy > 0 ? 'D' : 'U');
-      }
+      if (Math.abs(dx) > Math.abs(dy)) this.applyMove(dx > 0 ? 'R' : 'L');
+      else this.applyMove(dy > 0 ? 'D' : 'U');
     });
 
     const reset = (e: PointerEvent) => {
@@ -450,18 +339,14 @@ class ShiftApp {
     if (typeof window.matchMedia === 'function') {
       this.systemThemeQuery = window.matchMedia('(prefers-color-scheme: dark)');
       this.systemThemeQuery.addEventListener('change', () => {
-        if (this.settings.theme === 'system') {
-          this.applyTheme();
-        }
+        if (this.settings.theme === 'system') this.applyTheme();
       });
     }
     this.applyTheme();
   }
 
   private resolveTheme(): 'light' | 'dark' {
-    if (this.settings.theme === 'light' || this.settings.theme === 'dark') {
-      return this.settings.theme;
-    }
+    if (this.settings.theme === 'light' || this.settings.theme === 'dark') return this.settings.theme;
     return this.systemThemeQuery?.matches ? 'dark' : 'light';
   }
 
@@ -469,9 +354,7 @@ class ShiftApp {
     const resolved = this.resolveTheme();
     document.documentElement.dataset.theme = resolved;
     const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-    if (themeMeta) {
-      themeMeta.content = resolved === 'dark' ? '#121214' : '#f6f5f1';
-    }
+    if (themeMeta) themeMeta.content = resolved === 'dark' ? '#121214' : '#f6f5f1';
   }
 
   private setTheme(theme: ThemeMode): void {
@@ -484,38 +367,13 @@ class ShiftApp {
 
   private getKeyBindings(): KeyBindingsDisplay {
     if (this.settings.vimMode) {
-      return {
-        undo: 'u',
-        redo: 'r',
-        reset: 'x',
-        hint: '/',
-        retry: 'x',
-        next: 'n',
-        moveDesc: 'hjkl / Arrows',
-      };
+      return { undo: 'u', redo: 'r', reset: 'x', hint: '/', retry: 'x', next: 'n', moveDesc: 'hjkl / Arrows' };
     }
-    return {
-      undo: 'U',
-      redo: 'Y',
-      reset: 'R',
-      hint: 'H',
-      retry: 'R',
-      next: 'N',
-      moveDesc: 'Arrows / WASD',
-    };
+    return { undo: 'U', redo: 'Y', reset: 'R', hint: 'H', retry: 'R', next: 'N', moveDesc: 'Arrows / WASD' };
   }
 
   private keyTag(key: string): string {
     return `<span class="kbd-tag">${key}</span>`;
-  }
-
-  private getBook(bookId: number): BookData {
-    return allBooks.find((b) => b.id === bookId) ?? cavesBooks[0];
-  }
-
-  private getLevel(bookId: number, levelId: number): LevelData {
-    const book = this.getBook(bookId);
-    return book.levels.find((l) => l.id === levelId) ?? book.levels[0];
   }
 
   private initialSnapshot(level: LevelData): HistorySnapshot {
@@ -529,8 +387,8 @@ class ShiftApp {
 
   private activePlayContext(): { level: LevelData; mode: GameMode; biomes: Biome[] } | null {
     if (this.active.kind === 'book') {
-      const book = this.getBook(this.active.bookId);
-      const level = this.getLevel(this.active.bookId, this.active.levelId);
+      const book = getBookById(this.active.bookId);
+      const level = getLevelInBook(this.active.bookId, this.active.levelId);
       return { level, mode: book.mode, biomes: bookBiomes(book) };
     }
     if (this.active.kind === 'custom' && this.customPuzzle) {
@@ -544,28 +402,6 @@ class ShiftApp {
       };
     }
     return null;
-  }
-
-  private bookStats(book: BookData): { cleared: number; trophies: number; stars: number } {
-    let cleared = 0;
-    let trophies = 0;
-    let stars = 0;
-    for (const lv of book.levels) {
-      const p = this.progress[levelKey(book.id, lv.id)];
-      if (!p) continue;
-      cleared++;
-      if (p.tier === 'trophies') {
-        trophies++;
-        stars += 3;
-      } else if (p.tier === 'stars3') {
-        stars += 3;
-      } else if (p.tier === 'stars2') {
-        stars += 2;
-      } else if (p.tier === 'stars1') {
-        stars += 1;
-      }
-    }
-    return { cleared, trophies, stars };
   }
 
   private clearWinTimer(): void {
@@ -591,13 +427,14 @@ class ShiftApp {
     this.clearWinTimer();
     this.clearDriftTimer();
     this.activeModal = null;
+    this.modalReturnFocus = null;
     this.pickerBiome = null;
     this.browseNote = null;
     this.bookLevelMap[bookId] = levelId;
     saveBookLevel(bookId, levelId);
     saveLastPlayed(bookId, levelId);
 
-    const level = this.getLevel(bookId, levelId);
+    const level = getLevelInBook(bookId, levelId);
     this.active = { kind: 'book', bookId, levelId };
     this.history = [this.initialSnapshot(level)];
     this.historyIndex = 0;
@@ -612,6 +449,7 @@ class ShiftApp {
     this.clearWinTimer();
     this.clearDriftTimer();
     this.activeModal = null;
+    this.modalReturnFocus = null;
     this.pickerBiome = null;
     this.customPuzzle = result;
     this.customCounter++;
@@ -631,9 +469,7 @@ class ShiftApp {
   private ensureGenWorker(): Worker | null {
     if (typeof Worker === 'undefined') return null;
     if (!this.genWorker) {
-      this.genWorker = new Worker(new URL('./engine/generator.worker.ts', import.meta.url), {
-        type: 'module',
-      });
+      this.genWorker = new Worker(new URL('./engine/generator.worker.ts', import.meta.url), { type: 'module' });
       this.genWorker.addEventListener('message', (event: MessageEvent<GeneratorResponse>) => {
         const { requestId, result, error } = event.data;
         if (requestId !== this.genRequestId) return;
@@ -642,7 +478,8 @@ class ShiftApp {
           this.startCustomPuzzle(result, this.active.kind === 'custom' ? 'replace' : 'push');
         } else {
           this.customError = error ?? 'Could not generate a puzzle.';
-          this.renderCustomModalBody();
+          this.syncGeneratingButtons();
+          this.refreshCustomModalBody();
         }
       });
       this.genWorker.addEventListener('error', () => {
@@ -655,7 +492,8 @@ class ShiftApp {
             this.startCustomPuzzle(result, this.active.kind === 'custom' ? 'replace' : 'push');
           } catch (err) {
             this.customError = err instanceof Error ? err.message : 'Could not generate a puzzle.';
-            this.renderCustomModalBody();
+            this.syncGeneratingButtons();
+            this.refreshCustomModalBody();
           }
         }
       });
@@ -686,7 +524,8 @@ class ShiftApp {
         this.startCustomPuzzle(result, this.active.kind === 'custom' ? 'replace' : 'push');
       } catch (err) {
         this.customError = err instanceof Error ? err.message : 'Could not generate a puzzle.';
-        this.renderCustomModalBody();
+        this.syncGeneratingButtons();
+        this.refreshCustomModalBody();
       }
     }, 0);
   }
@@ -730,7 +569,7 @@ class ShiftApp {
     let isNewBest = false;
 
     if (this.active.kind === 'book') {
-      const res = recordSolve(this.progress, this.active.bookId, this.active.levelId, moves, tier);
+      const res = recordSolve(this.progress, level, mode, moves, tier);
       this.progress = res.updated;
       isNewBest = res.isNewBest;
     } else if (this.active.kind === 'custom') {
@@ -779,7 +618,6 @@ class ShiftApp {
 
     if (!outcome.changed) {
       if (outcome.midPawns && outcome.driftedIds && outcome.driftedIds.length > 0) {
-        // Tide Pool upstream wash-back: show dot/boulder stepping onto the opposing current and getting pushed back
         this.boardView?.updatePawns(outcome.midPawns, outcome.blockedIds, dir, outcome.maxSlideCells);
         if (outcome.midBoulders) this.boardView?.updateBoulders(outcome.midBoulders);
         sound.playDrift();
@@ -802,23 +640,15 @@ class ShiftApp {
     const nextPads = outcome.nextPads ?? pads;
     const nextBoulders = outcome.nextBoulders ?? boulders;
     this.history = this.history.slice(0, this.historyIndex + 1);
-    this.history.push({
-      pawns: outcome.nextPawns,
-      cracked: nextCracked,
-      pads: nextPads,
-      boulders: nextBoulders,
-    });
+    this.history.push({ pawns: outcome.nextPawns, cracked: nextCracked, pads: nextPads, boulders: nextBoulders });
     this.historyIndex++;
 
-    // Tide Pool & River Quarry: two-beat swipe -> water current drift animation
     if (outcome.midPawns && outcome.driftedIds && outcome.driftedIds.length > 0) {
       const moveIdx = this.historyIndex - 1;
       this.boardView?.updatePawns(outcome.midPawns, outcome.blockedIds, dir, outcome.maxSlideCells);
       if (outcome.midBoulders) this.boardView?.updateBoulders(outcome.midBoulders);
       sound.playMove(moveIdx, false, ctx.biomes);
-      if (outcome.pushedBoulders && outcome.pushedBoulders.length > 0) {
-        sound.playBoulderPush();
-      }
+      if (outcome.pushedBoulders && outcome.pushedBoulders.length > 0) sound.playBoulderPush();
       const beatMs = ctx.mode === 'ice' ? Math.min(200, 105 + outcome.maxSlideCells * 22) : 135;
       this.driftTimer = window.setTimeout(() => {
         this.driftTimer = null;
@@ -830,11 +660,8 @@ class ShiftApp {
         }
       }, beatMs);
 
-      if (outcome.solved) {
-        this.completeSolve(ctx.level, ctx.mode, ctx.biomes, beatMs);
-      } else {
-        this.updatePlayHud();
-      }
+      if (outcome.solved) this.completeSolve(ctx.level, ctx.mode, ctx.biomes, beatMs);
+      else this.updatePlayHud();
       return;
     }
 
@@ -850,20 +677,15 @@ class ShiftApp {
     }
 
     if (outcome.solved) {
-      if (outcome.brokenCracked && outcome.brokenCracked.length > 0) {
-        sound.playShatter();
-      } else if (outcome.sunkPads && outcome.sunkPads.length > 0) {
-        sound.playSink();
-      } else if (outcome.pushedBoulders && outcome.pushedBoulders.length > 0) {
-        sound.playBoulderPush();
-      }
+      if (outcome.brokenCracked && outcome.brokenCracked.length > 0) sound.playShatter();
+      else if (outcome.sunkPads && outcome.sunkPads.length > 0) sound.playSink();
+      else if (outcome.pushedBoulders && outcome.pushedBoulders.length > 0) sound.playBoulderPush();
       this.completeSolve(ctx.level, ctx.mode, ctx.biomes);
     } else {
       const newlySeated = outcome.newlySeatedIds.length > 0;
       const shattered = Boolean(outcome.brokenCracked && outcome.brokenCracked.length > 0);
       const sunk = Boolean(outcome.sunkPads && outcome.sunkPads.length > 0);
       const pushed = Boolean(outcome.pushedBoulders && outcome.pushedBoulders.length > 0);
-      // Always play the biome scale note so special SFX layer cleanly without interrupting the melody
       sound.playMove(this.historyIndex - 1, newlySeated, ctx.biomes);
       if (shattered) {
         sound.playShatter();
@@ -969,11 +791,8 @@ class ShiftApp {
       );
     }
     this.hintBusy = false;
-    if (dir) {
-      this.boardView?.showHint(dir);
-    } else if (this.historyIndex > 0) {
-      this.boardView?.showUndoHint();
-    }
+    if (dir) this.boardView?.showHint(dir);
+    else if (this.historyIndex > 0) this.boardView?.showUndoHint();
   }
 
   private nextLevel(): void {
@@ -981,9 +800,8 @@ class ShiftApp {
       this.requestCustomPuzzle();
       return;
     }
-    const book = this.getBook(this.active.bookId);
-    const primary = bookPrimaryBiome(book);
-    const biomeBooks = booksInBiome(primary);
+    const book = getBookById(this.active.bookId);
+    const biomeBooks = booksInBiome(bookPrimaryBiome(book));
     const bookIdx = biomeBooks.findIndex((b) => b.id === book.id);
     if (this.active.levelId < book.levels.length) {
       this.startLevel(this.active.bookId, this.active.levelId + 1, 'replace');
@@ -994,49 +812,128 @@ class ShiftApp {
     }
   }
 
-  // ---- Modal Management ----
+  // ---- Modal Management & Focus Containment (.inert) ----
 
   private openModal(modal: Exclude<ActiveModal, null>): void {
+    if (!this.anyModalOpen() && document.activeElement instanceof HTMLElement) {
+      this.modalReturnFocus = document.activeElement;
+    }
     this.activeModal = modal;
     this.browseNote = null;
-    if (modal === 'books') {
-      this.renderBookPickerModalBody();
-    } else if (modal === 'browse') {
-      this.renderBrowseModalBody();
-    } else if (modal === 'custom') {
+    if (modal === 'books') this.refreshBookPickerBody();
+    else if (modal === 'browse') this.refreshBrowseBody();
+    else if (modal === 'custom') {
       this.customError = null;
-      this.renderCustomModalBody();
+      this.refreshCustomModalBody();
     } else if (modal === 'settings') {
       this.syncSettingsModal();
     }
-    this.syncModalVisibility();
+    this.syncModalVisibility(true);
   }
 
   private closeModals(): void {
-    if (this.activeModal === 'custom') {
-      this.cancelPendingGeneration();
-    }
+    if (this.activeModal === 'custom') this.cancelPendingGeneration();
+    const restoreEl = this.modalReturnFocus;
+    this.modalReturnFocus = null;
     this.activeModal = null;
     this.pickerBiome = null;
     this.browseNote = null;
-    this.syncModalVisibility();
+    this.syncModalVisibility(false);
+    if (restoreEl && restoreEl.isConnected) restoreEl.focus();
   }
 
-  private syncModalVisibility(): void {
+  private syncModalVisibility(focusActiveModal = false): void {
     const map: [Exclude<ActiveModal, null>, string][] = [
       ['settings', '[data-settings-modal]'],
       ['books', '[data-book-modal]'],
       ['browse', '[data-browse-modal]'],
       ['custom', '[data-custom-modal]'],
     ];
+    let activeEl: HTMLElement | null = null;
     for (const [kind, sel] of map) {
       const el = this.root.querySelector<HTMLElement>(sel);
       if (!el) continue;
       const open = this.activeModal === kind;
       el.classList.toggle('visible', open);
       el.setAttribute('aria-hidden', String(!open));
+      el.inert = !open;
+      if (open) activeEl = el;
     }
+    const shell = this.root.querySelector<HTMLElement>('.shell-play');
+    if (shell) shell.inert = this.anyModalOpen();
     this.syncInPlayClass();
+    if (focusActiveModal && activeEl) {
+      activeEl.querySelector<HTMLElement>('[data-close-modal]')?.focus();
+    }
+  }
+
+  private refreshBookPickerBody(): void {
+    const body = this.root.querySelector<HTMLElement>('[data-book-picker-body]');
+    if (!body) return;
+    renderBookPickerBody(body, this.root.querySelector<HTMLElement>('[data-book-picker-title]'), {
+      pickerBiome: this.pickerBiome,
+      currentBookId: this.active.kind === 'book' ? this.active.bookId : null,
+      isCustomActive: this.active.kind === 'custom',
+      progress: this.progress,
+      onPickBiome: (biome) => {
+        this.pickerBiome = biome;
+        this.refreshBookPickerBody();
+      },
+      onPickCustom: () => {
+        this.pickerBiome = null;
+        this.openModal('custom');
+      },
+      onBack: () => {
+        this.pickerBiome = null;
+        this.refreshBookPickerBody();
+      },
+      onChooseBook: (nextBookId) => {
+        if (this.active.kind === 'book' && this.active.bookId === nextBookId) this.closeModals();
+        else this.startLevel(nextBookId, this.savedLevelForBook(nextBookId), 'push');
+      },
+    });
+  }
+
+  private refreshBrowseBody(): void {
+    if (this.active.kind !== 'book') return;
+    const body = this.root.querySelector<HTMLElement>('[data-browse-body]');
+    if (!body) return;
+    const book = getBookById(this.active.bookId);
+    const currentLevelId = this.active.levelId;
+    renderBrowseBody(body, this.root.querySelector<HTMLElement>('[data-browse-title]'), {
+      book,
+      currentLevelId,
+      progress: this.progress,
+      note: this.browseNote,
+      onJumpFirstUnsolved: () => {
+        const next = book.levels.find((lv) => !getLevelProgress(this.progress, lv, book.mode));
+        if (next) {
+          this.startLevel(book.id, next.id, 'replace');
+        } else {
+          this.browseNote = 'Every puzzle in this book is solved!';
+          this.refreshBrowseBody();
+        }
+      },
+      onPickLevel: (nextId) => {
+        if (nextId === currentLevelId) this.closeModals();
+        else this.startLevel(book.id, nextId, 'replace');
+      },
+    });
+  }
+
+  private refreshCustomModalBody(): void {
+    const body = this.root.querySelector<HTMLElement>('[data-custom-modal-body]');
+    if (!body) return;
+    this.customParams = renderCustomBody(body, {
+      params: this.customParams,
+      error: this.customError,
+      onUpdate: (patch, rerender) => {
+        this.customParams = normalizeCustomParams({ ...this.customParams, ...patch });
+        this.customError = null;
+        if (rerender) this.refreshCustomModalBody();
+      },
+      onGenerate: () => this.requestCustomPuzzle(),
+    });
   }
 
   private toggleMute(): void {
@@ -1068,31 +965,17 @@ class ShiftApp {
   }
 
   private syncSettingsModal(): void {
-    const soundToggle = this.root.querySelector<HTMLButtonElement>('[data-toggle="sound"]');
-    if (soundToggle) {
-      const enabled = !this.settings.muted;
-      soundToggle.textContent = enabled ? 'On' : 'Off';
-      soundToggle.classList.toggle('is-on', enabled);
-      soundToggle.setAttribute('aria-pressed', String(enabled));
-    }
-    const hapticsToggle = this.root.querySelector<HTMLButtonElement>('[data-toggle="haptics"]');
-    if (hapticsToggle) {
-      hapticsToggle.textContent = this.settings.haptics ? 'On' : 'Off';
-      hapticsToggle.classList.toggle('is-on', this.settings.haptics);
-      hapticsToggle.setAttribute('aria-pressed', String(this.settings.haptics));
-    }
-    const cbToggle = this.root.querySelector<HTMLButtonElement>('[data-toggle="colorblind"]');
-    if (cbToggle) {
-      cbToggle.textContent = this.settings.colorBlind ? 'On' : 'Off';
-      cbToggle.classList.toggle('is-on', this.settings.colorBlind);
-      cbToggle.setAttribute('aria-pressed', String(this.settings.colorBlind));
-    }
-    const vimToggle = this.root.querySelector<HTMLButtonElement>('[data-toggle="vim"]');
-    if (vimToggle) {
-      vimToggle.textContent = this.settings.vimMode ? 'On' : 'Off';
-      vimToggle.classList.toggle('is-on', this.settings.vimMode);
-      vimToggle.setAttribute('aria-pressed', String(this.settings.vimMode));
-    }
+    const syncToggle = (sel: string, enabled: boolean) => {
+      const btn = this.root.querySelector<HTMLButtonElement>(sel);
+      if (!btn) return;
+      btn.textContent = enabled ? 'On' : 'Off';
+      btn.classList.toggle('is-on', enabled);
+      btn.setAttribute('aria-pressed', String(enabled));
+    };
+    syncToggle('[data-toggle="sound"]', !this.settings.muted);
+    syncToggle('[data-toggle="haptics"]', this.settings.haptics);
+    syncToggle('[data-toggle="colorblind"]', this.settings.colorBlind);
+    syncToggle('[data-toggle="vim"]', this.settings.vimMode);
     this.root.querySelectorAll<HTMLButtonElement>('[data-theme-opt]').forEach((btn) => {
       const active = btn.dataset.themeOpt === this.settings.theme;
       btn.classList.toggle('is-active', active);
@@ -1127,9 +1010,7 @@ class ShiftApp {
       const navPart = this.active.kind === 'custom' ? '] new puzzle' : '[ ] prev/next level';
       kbdHint.textContent = `${kb.moveDesc} or swipe · ${navPart}`;
     }
-    if (this.solvedThisRun && this.winTimer === null) {
-      this.showWinOverlay();
-    }
+    if (this.solvedThisRun && this.winTimer === null) this.showWinOverlay();
   }
 
   private bindKeyboard(): void {
@@ -1137,13 +1018,10 @@ class ShiftApp {
       if (e.key === 'Escape') {
         if (this.activeModal === 'books' && this.pickerBiome !== null) {
           this.pickerBiome = null;
-          this.renderBookPickerModalBody();
+          this.refreshBookPickerBody();
           return;
         }
-        if (this.anyModalOpen()) {
-          this.closeModals();
-          return;
-        }
+        if (this.anyModalOpen()) this.closeModals();
         return;
       }
 
@@ -1151,7 +1029,6 @@ class ShiftApp {
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
         return;
       }
-
       if (this.anyModalOpen()) return;
 
       const lower = e.key.toLowerCase();
@@ -1192,7 +1069,7 @@ class ShiftApp {
       }
       if (e.key === ']') {
         if (this.active.kind === 'book') {
-          const book = this.getBook(this.active.bookId);
+          const book = getBookById(this.active.bookId);
           if (this.active.levelId < book.levels.length) {
             this.startLevel(this.active.bookId, this.active.levelId + 1, 'replace');
           }
@@ -1203,706 +1080,37 @@ class ShiftApp {
       }
 
       switch (e.key) {
-        case 'ArrowUp':
-          e.preventDefault();
-          this.applyMove('U');
-          return;
-        case 'ArrowDown':
-          e.preventDefault();
-          this.applyMove('D');
-          return;
-        case 'ArrowLeft':
-          e.preventDefault();
-          this.applyMove('L');
-          return;
-        case 'ArrowRight':
-          e.preventDefault();
-          this.applyMove('R');
-          return;
-        case 'Backspace':
-          e.preventDefault();
-          this.undo();
-          return;
+        case 'ArrowUp': e.preventDefault(); this.applyMove('U'); return;
+        case 'ArrowDown': e.preventDefault(); this.applyMove('D'); return;
+        case 'ArrowLeft': e.preventDefault(); this.applyMove('L'); return;
+        case 'ArrowRight': e.preventDefault(); this.applyMove('R'); return;
+        case 'Backspace': e.preventDefault(); this.undo(); return;
       }
 
       if (vim) {
         switch (lower) {
-          case 'k':
-            e.preventDefault();
-            this.applyMove('U');
-            break;
-          case 'j':
-            e.preventDefault();
-            this.applyMove('D');
-            break;
-          case 'h':
-            e.preventDefault();
-            this.applyMove('L');
-            break;
-          case 'l':
-            e.preventDefault();
-            this.applyMove('R');
-            break;
-          case 'u':
-            e.preventDefault();
-            this.undo();
-            break;
-          case 'r':
-            e.preventDefault();
-            this.redo();
-            break;
+          case 'k': e.preventDefault(); this.applyMove('U'); break;
+          case 'j': e.preventDefault(); this.applyMove('D'); break;
+          case 'h': e.preventDefault(); this.applyMove('L'); break;
+          case 'l': e.preventDefault(); this.applyMove('R'); break;
+          case 'u': e.preventDefault(); this.undo(); break;
+          case 'r': e.preventDefault(); this.redo(); break;
           case 'x':
-          case '0':
-            e.preventDefault();
-            this.restart();
-            break;
-          case '/':
-            e.preventDefault();
-            this.triggerHint();
-            break;
+          case '0': e.preventDefault(); this.restart(); break;
+          case '/': e.preventDefault(); this.triggerHint(); break;
         }
       } else {
         switch (lower) {
-          case 'w':
-            e.preventDefault();
-            this.applyMove('U');
-            break;
-          case 's':
-            e.preventDefault();
-            this.applyMove('D');
-            break;
-          case 'a':
-            e.preventDefault();
-            this.applyMove('L');
-            break;
-          case 'd':
-            e.preventDefault();
-            this.applyMove('R');
-            break;
+          case 'w': e.preventDefault(); this.applyMove('U'); break;
+          case 's': e.preventDefault(); this.applyMove('D'); break;
+          case 'a': e.preventDefault(); this.applyMove('L'); break;
+          case 'd': e.preventDefault(); this.applyMove('R'); break;
           case 'u':
-          case 'z':
-            e.preventDefault();
-            this.undo();
-            break;
-          case 'y':
-            e.preventDefault();
-            this.redo();
-            break;
-          case 'r':
-            e.preventDefault();
-            this.restart();
-            break;
-          case 'h':
-            e.preventDefault();
-            this.triggerHint();
-            break;
+          case 'z': e.preventDefault(); this.undo(); break;
+          case 'y': e.preventDefault(); this.redo(); break;
+          case 'r': e.preventDefault(); this.restart(); break;
+          case 'h': e.preventDefault(); this.triggerHint(); break;
         }
-      }
-    });
-  }
-
-  // ---- Modal Templates & Renderers ----
-
-  private renderSettingsModal(): string {
-    const soundOn = !this.settings.muted;
-    const hapticsOn = this.settings.haptics;
-    const cbOn = this.settings.colorBlind;
-    const vimOn = this.settings.vimMode;
-    const theme = this.settings.theme;
-    const open = this.activeModal === 'settings';
-    return `
-      <div class="modal-backdrop ${open ? 'visible' : ''}" data-settings-modal aria-hidden="${!open}">
-        <div class="modal-card" role="dialog" aria-modal="true" aria-label="Settings">
-          <div class="modal-header">
-            <h3>Settings</h3>
-            <button class="text-btn" data-close-modal>Done</button>
-          </div>
-          <div class="setting-row">
-            <div>
-              <div class="setting-title">Appearance</div>
-              <div class="setting-desc">Match your device or choose a theme.</div>
-            </div>
-            <div class="seg-group" role="group" aria-label="Theme">
-              <button type="button" class="seg-btn ${theme === 'system' ? 'is-active' : ''}" data-theme-opt="system" aria-pressed="${theme === 'system'}">Auto</button>
-              <button type="button" class="seg-btn ${theme === 'light' ? 'is-active' : ''}" data-theme-opt="light" aria-pressed="${theme === 'light'}">Light</button>
-              <button type="button" class="seg-btn ${theme === 'dark' ? 'is-active' : ''}" data-theme-opt="dark" aria-pressed="${theme === 'dark'}">Dark</button>
-            </div>
-          </div>
-          <div class="setting-row">
-            <div>
-              <div class="setting-title">Sound effects</div>
-              <div class="setting-desc">Biome synth chimes on moves and solves.</div>
-            </div>
-            <button class="toggle-btn ${soundOn ? 'is-on' : ''}" data-toggle="sound" aria-pressed="${soundOn}">${soundOn ? 'On' : 'Off'}</button>
-          </div>
-          <div class="setting-row">
-            <div>
-              <div class="setting-title">Haptics</div>
-              <div class="setting-desc">Subtle mobile vibration on bumps, goal locks, and solves.</div>
-            </div>
-            <button class="toggle-btn ${hapticsOn ? 'is-on' : ''}" data-toggle="haptics" aria-pressed="${hapticsOn}">${hapticsOn ? 'On' : 'Off'}</button>
-          </div>
-          <div class="setting-row">
-            <div>
-              <div class="setting-title">Color-blind shapes</div>
-              <div class="setting-desc">Show matching shapes (● ▲ ■ ◆ ★) on colored dots and goal squares.</div>
-            </div>
-            <button class="toggle-btn ${cbOn ? 'is-on' : ''}" data-toggle="colorblind" aria-pressed="${cbOn}">${cbOn ? 'On' : 'Off'}</button>
-          </div>
-          <div class="setting-row">
-            <div>
-              <div class="setting-title">Vim mode</div>
-              <div class="setting-desc">hjkl move · u undo · r redo · x reset · / hint</div>
-            </div>
-            <button class="toggle-btn ${vimOn ? 'is-on' : ''}" data-toggle="vim" aria-pressed="${vimOn}">${vimOn ? 'On' : 'Off'}</button>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  private renderBookPickerModalShell(): string {
-    const open = this.activeModal === 'books';
-    return `
-      <div class="modal-backdrop ${open ? 'visible' : ''}" data-book-modal aria-hidden="${!open}">
-        <div class="modal-card modal-card-wide" role="dialog" aria-modal="true" aria-label="Choose a biome">
-          <div class="modal-header">
-            <h3 data-book-picker-title>Choose a biome</h3>
-            <button class="text-btn" data-close-modal>Done</button>
-          </div>
-          <div class="modal-scroll" data-book-picker-body></div>
-        </div>
-      </div>
-    `;
-  }
-
-  private renderBookPickerModalBody(): void {
-    const body = this.root.querySelector<HTMLElement>('[data-book-picker-body]');
-    if (!body) return;
-    const titleEl = this.root.querySelector<HTMLElement>('[data-book-picker-title]');
-    if (titleEl) {
-      titleEl.textContent = this.pickerBiome === null ? 'Choose a biome' : 'Choose a book';
-    }
-
-    const currentBookId = this.active.kind === 'book' ? this.active.bookId : null;
-    const currentBiomes = currentBookId !== null ? bookBiomes(this.getBook(currentBookId)) : [];
-
-    if (this.pickerBiome === null) {
-      // Root view: 2x3 biome cards + Custom Generator card
-      const totalAll = allBooks.reduce((s, b) => s + b.levels.length, 0);
-      let clearedAll = 0;
-      let trophiesAll = 0;
-      for (const b of allBooks) {
-        const st = this.bookStats(b);
-        clearedAll += st.cleared;
-        trophiesAll += st.trophies;
-      }
-
-      const cardsHtml = BIOMES.map((bm) => {
-        const books = booksInBiome(bm.id);
-        const total = books.reduce((s, b) => s + b.levels.length, 0);
-        let cleared = 0;
-        let trophies = 0;
-        for (const b of books) {
-          const st = this.bookStats(b);
-          cleared += st.cleared;
-          trophies += st.trophies;
-        }
-        const isCurrent = currentBiomes.includes(bm.id);
-        const metaParts = [`${books.length} ${books.length === 1 ? 'book' : 'books'}`];
-        if (cleared > 0) metaParts.push(`${cleared}/${total} solved`);
-        if (trophies > 0) metaParts.push(`🏆 ${trophies}`);
-        return `
-          <button type="button" class="bp-card ${isCurrent ? 'is-current' : ''}" data-pick-biome="${bm.id}" ${isCurrent ? 'aria-current="true"' : ''}>
-            <div class="bp-card-head">
-              <span class="bp-swatch bp-swatch-${bm.id}" aria-hidden="true"></span>
-              <span class="bp-card-name">${bm.name}</span>
-            </div>
-            <div class="bp-card-blurb">${bm.blurb}</div>
-            <div class="bp-card-meta">${metaParts.join(' · ')}</div>
-          </button>
-        `;
-      }).join('');
-
-      const customCurrent = this.active.kind === 'custom';
-      body.innerHTML = `
-        <div class="bp-summary">
-          <span><strong>${clearedAll}</strong> / ${totalAll} solved</span>
-          <span>·</span>
-          <span>🏆 <strong>${trophiesAll}</strong> perfect</span>
-        </div>
-        <div class="bp-cards">
-          ${cardsHtml}
-          <button type="button" class="bp-card bp-card-full ${customCurrent ? 'is-current' : ''}" data-pick-custom>
-            <div class="bp-card-head">
-              <span class="bp-card-name">Custom Generator</span>
-            </div>
-            <div class="bp-card-blurb">Build a fresh puzzle on demand — mix physics, gimmicks, size, dots, and length.</div>
-          </button>
-        </div>
-      `;
-
-      body.querySelectorAll<HTMLButtonElement>('[data-pick-biome]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          this.pickerBiome = btn.dataset.pickBiome as Biome;
-          this.renderBookPickerModalBody();
-        });
-      });
-      body.querySelector('[data-pick-custom]')?.addEventListener('click', () => {
-        this.pickerBiome = null;
-        this.openModal('custom');
-      });
-      return;
-    }
-
-    // Drilled into a biome: core books + Crossovers section
-    const bm = BIOMES.find((b) => b.id === this.pickerBiome)!;
-    const books = booksInBiome(bm.id);
-    const coreBooks = books.filter((b) => bookBiomes(b).length === 1);
-    const crossoverBooks = books.filter((b) => bookBiomes(b).length > 1);
-    const total = books.reduce((s, b) => s + b.levels.length, 0);
-    let cleared = 0;
-    let trophies = 0;
-    for (const b of books) {
-      const st = this.bookStats(b);
-      cleared += st.cleared;
-      trophies += st.trophies;
-    }
-
-    const renderBookRow = (book: BookData) => {
-      const st = this.bookStats(book);
-      const isCurrent = book.id === currentBookId;
-      const biomes = bookBiomes(book);
-      const hybridTag =
-        biomes.length > 1
-          ? `<span class="bp-hybrid-tag">${biomes.map((id) => biomeName(id)).join(' + ')}</span>`
-          : '';
-      const trophyStr = st.trophies > 0 ? `<span class="book-trophies">🏆 ${st.trophies}</span>` : '';
-      const countDone = st.cleared >= book.levels.length ? ' is-done' : '';
-      return `
-        <button type="button" class="bp-book ${isCurrent ? 'is-current' : ''}" data-choose-book="${book.id}" ${isCurrent ? 'aria-current="true"' : ''}>
-          <div class="bp-book-main">
-            <div class="bp-book-title-row">
-              <span class="bp-book-title">${book.name}</span>
-              ${hybridTag}
-            </div>
-            ${book.subtitle ? `<div class="bp-book-sub">${book.subtitle}</div>` : ''}
-          </div>
-          <div class="book-row-right">
-            ${trophyStr}
-            <span class="book-count${countDone}">${st.cleared}/${book.levels.length}</span>
-          </div>
-        </button>
-      `;
-    };
-
-    const coreHtml = coreBooks.length > 0 ? `<div class="bp-list">${coreBooks.map(renderBookRow).join('')}</div>` : '';
-    const crossoverHtml =
-      crossoverBooks.length > 0
-        ? `
-          <div class="bp-section-label">Crossovers</div>
-          <div class="bp-list">${crossoverBooks.map(renderBookRow).join('')}</div>
-        `
-        : '';
-
-    body.innerHTML = `
-      <div class="bp-drill-head">
-        <button type="button" class="text-btn bp-back" data-picker-back>← All biomes</button>
-        <div class="bp-drill-info">
-          <div class="bp-drill-title">
-            <span class="bp-swatch bp-swatch-${bm.id}" aria-hidden="true"></span>
-            <span>${bm.name}</span>
-          </div>
-          <div class="bp-drill-sub">${bm.rule}</div>
-        </div>
-      </div>
-      <div class="bp-summary">
-        <span><strong>${cleared}</strong> / ${total} solved</span>
-        <span>·</span>
-        <span>🏆 <strong>${trophies}</strong> perfect</span>
-      </div>
-      ${coreHtml}
-      ${crossoverHtml}
-    `;
-
-    body.scrollTop = 0;
-    body.querySelector('[data-picker-back]')?.addEventListener('click', () => {
-      this.pickerBiome = null;
-      this.renderBookPickerModalBody();
-    });
-    body.querySelectorAll<HTMLButtonElement>('[data-choose-book]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const nextBookId = Number(btn.dataset.chooseBook);
-        if (this.active.kind === 'book' && this.active.bookId === nextBookId) {
-          this.closeModals();
-        } else {
-          this.startLevel(nextBookId, this.savedLevelForBook(nextBookId), 'push');
-        }
-      });
-    });
-  }
-
-  private renderBrowseModalShell(): string {
-    const open = this.activeModal === 'browse';
-    return `
-      <div class="modal-backdrop ${open ? 'visible' : ''}" data-browse-modal aria-hidden="${!open}">
-        <div class="modal-card modal-card-wide" role="dialog" aria-modal="true" aria-label="Browse puzzles">
-          <div class="modal-header">
-            <h3 data-browse-title>Browse puzzles</h3>
-            <button class="text-btn" data-close-modal>Done</button>
-          </div>
-          <div class="modal-scroll" data-browse-body></div>
-        </div>
-      </div>
-    `;
-  }
-
-  private renderBrowseModalBody(): void {
-    if (this.active.kind !== 'book') return;
-    const book = this.getBook(this.active.bookId);
-    const currentLevelId = this.active.levelId;
-    const st = this.bookStats(book);
-    const titleEl = this.root.querySelector<HTMLElement>('[data-browse-title]');
-    if (titleEl) {
-      const primary = bookPrimaryBiome(book);
-      titleEl.textContent = `${biomeName(primary)} · ${book.name}`;
-    }
-
-    const body = this.root.querySelector<HTMLElement>('[data-browse-body]');
-    if (!body) return;
-
-    const tiles = book.levels
-      .map((lv) => {
-        const prog = this.progress[levelKey(book.id, lv.id)];
-        const tier = prog?.tier ?? 'none';
-        const badge = tierBadgeText(tier);
-        const isCurrent = lv.id === currentLevelId ? ' is-current' : '';
-        return `
-          <button type="button" class="browse-tile tier-${tier}${isCurrent}" data-browse-pick="${lv.id}" ${isCurrent ? 'aria-current="true"' : ''}>
-            <span class="browse-tile-num">${lv.id}</span>
-            ${badge ? `<span class="browse-tile-badge">${badge}</span>` : ''}
-          </button>
-        `;
-      })
-      .join('');
-
-    const noteHtml = this.browseNote ? `<div class="browse-note">${this.browseNote}</div>` : '';
-
-    body.innerHTML = `
-      <div class="bp-summary">
-        <span><strong>${st.cleared}</strong> / ${book.levels.length} solved</span>
-        <span>·</span>
-        <span>🏆 <strong>${st.trophies}</strong> perfect</span>
-      </div>
-      <div class="browse-toolbar">
-        <div class="browse-legend">
-          <span class="legend-item"><span class="legend-dot legend-trophy"></span>Perfect</span>
-          <span class="legend-item"><span class="legend-dot legend-solved"></span>Solved</span>
-          <span class="legend-item"><span class="legend-dot legend-current"></span>Current</span>
-        </div>
-        <button type="button" class="text-btn browse-jump-btn" data-browse-jump>→ First unsolved</button>
-      </div>
-      ${noteHtml}
-      <div class="browse-grid">${tiles}</div>
-    `;
-
-    body.querySelector('[data-browse-jump]')?.addEventListener('click', () => {
-      const next = book.levels.find((lv) => !this.progress[levelKey(book.id, lv.id)]);
-      if (next) {
-        this.startLevel(book.id, next.id, 'replace');
-      } else {
-        this.browseNote = 'Every puzzle in this book is solved!';
-        this.renderBrowseModalBody();
-      }
-    });
-
-    body.querySelectorAll<HTMLButtonElement>('[data-browse-pick]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const nextId = Number(btn.dataset.browsePick);
-        if (nextId === currentLevelId) {
-          this.closeModals();
-        } else {
-          this.startLevel(book.id, nextId, 'replace');
-        }
-      });
-    });
-
-    requestAnimationFrame(() => {
-      body.querySelector<HTMLElement>('.browse-tile.is-current')?.scrollIntoView({ block: 'center', behavior: 'instant' });
-    });
-  }
-
-  private renderCustomModalShell(): string {
-    const open = this.activeModal === 'custom';
-    return `
-      <div class="modal-backdrop ${open ? 'visible' : ''}" data-custom-modal aria-hidden="${!open}">
-        <div class="modal-card modal-card-wide" role="dialog" aria-modal="true" aria-label="Custom Puzzle Generator">
-          <div class="modal-header">
-            <h3>Custom Generator</h3>
-            <button class="text-btn" data-close-modal>Done</button>
-          </div>
-          <div class="modal-scroll" data-custom-modal-body></div>
-          <div class="gen-modal-footer">
-            <button type="button" class="btn-primary gen-submit" data-generate-custom ${this.customGenerating ? 'disabled' : ''}>
-              ${this.customGenerating ? 'Generating…' : 'Generate Puzzle'}
-            </button>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  private renderCustomModalBody(): void {
-    const body = this.root.querySelector<HTMLElement>('[data-custom-modal-body]');
-    if (!body) return;
-
-    const p = normalizeCustomParams(this.customParams);
-    this.customParams = p;
-    const maxTotal = maxTotalPawnsForParams(p);
-    const maxColored = Math.min(5, maxTotal);
-    const minColored = p.vines ? 2 : 1;
-    const maxNeutral = Math.min(2, Math.max(0, maxTotal - p.numPawns));
-
-    const seg = (group: string, options: { value: string; label: string; active: boolean; disabled?: boolean }[]) =>
-      `<div class="seg-group">${options
-        .map(
-          (o) =>
-            `<button type="button" class="seg-btn ${o.active ? 'is-active' : ''}" data-gen-${group}="${o.value}" ${
-              o.disabled ? 'disabled' : ''
-            }>${o.label}</button>`
-        )
-        .join('')}</div>`;
-
-    const modeSeg = seg('mode', [
-      { value: 'classic', label: 'Classic', active: p.mode === 'classic' },
-      { value: 'ice', label: 'Ice', active: p.mode === 'ice' },
-    ]);
-
-    const sizeSeg = seg(
-      'size',
-      [3, 4, 5, 6, 7].map((s) => ({ value: String(s), label: `${s}×${s}`, active: p.size === s }))
-    );
-
-    const gimmickDefs: { key: 'vines' | 'cracked' | 'pads' | 'currents' | 'boulder'; label: string }[] = [
-      { key: 'vines', label: 'Vines' },
-      { key: 'cracked', label: 'Bricks' },
-      { key: 'pads', label: 'Pads' },
-      { key: 'currents', label: 'Currents' },
-      { key: 'boulder', label: 'Boulder' },
-    ];
-    const gimmicksDisabled = p.size < 4;
-    const activeGimmickNames: string[] = [];
-    if (p.vines) activeGimmickNames.push('Vine-linked pair');
-    if (p.cracked) activeGimmickNames.push('Crumbling bricks');
-    if (p.pads) activeGimmickNames.push('Sinking lily pads');
-    if (p.currents) activeGimmickNames.push('Water currents');
-    if (p.boulder) activeGimmickNames.push('Pushable boulder');
-    const gimmicksHint = gimmicksDisabled
-      ? 'Available on 4×4+ boards'
-      : activeGimmickNames.length > 0
-        ? activeGimmickNames.join(' + ')
-        : 'Optional · Vines+Bricks or Currents+Boulder combine';
-    const gimmicksPills = `<div class="gimmick-pills">${gimmickDefs
-      .map((g) => {
-        const active = Boolean(p[g.key]);
-        return `<button type="button" class="gimmick-pill ${active ? 'is-active' : ''}" data-gen-gimmick="${g.key}" aria-pressed="${active}" ${
-          gimmicksDisabled ? 'disabled' : ''
-        }>${g.label}</button>`;
-      })
-      .join('')}</div>`;
-
-    const pawnsSeg = seg(
-      'pawns',
-      [1, 2, 3, 4, 5].map((n) => ({
-        value: String(n),
-        label: String(n),
-        active: p.numPawns === n,
-        disabled: n < minColored || n > maxColored,
-      }))
-    );
-
-    const colorsSeg = seg(
-      'colors',
-      [1, 2, 3, 4, 5].map((c) => ({
-        value: String(c),
-        label: String(c),
-        active: p.numColors === c,
-        disabled: c > p.numPawns,
-      }))
-    );
-
-    const neutralSeg = seg(
-      'neutral',
-      [0, 1, 2].map((n) => ({
-        value: String(n),
-        label: String(n),
-        active: p.numNeutral === n,
-        disabled: n > maxNeutral,
-      }))
-    );
-
-    const lengthSeg = seg('length', [
-      { value: 'short', label: 'Short', active: p.lengthPreset === 'short' },
-      { value: 'medium', label: 'Med', active: p.lengthPreset === 'medium' },
-      { value: 'long', label: 'Long', active: p.lengthPreset === 'long' },
-      { value: 'exact', label: 'Exact', active: p.lengthPreset === 'exact' },
-    ]);
-
-    const exactRow =
-      p.lengthPreset === 'exact'
-        ? `
-          <div class="gen-row">
-            <div>
-              <div class="gen-label">Exact moves</div>
-              <div class="gen-hint">3 to 24 optimal moves</div>
-            </div>
-            <div class="stepper">
-              <button type="button" class="stepper-btn" data-exact-step="-1" ${p.exactLength <= 3 ? 'disabled' : ''}>−</button>
-              <input
-                type="number"
-                class="stepper-input"
-                data-exact-input
-                min="3"
-                max="24"
-                value="${p.exactLength}"
-                aria-label="Exact solution length"
-              />
-              <button type="button" class="stepper-btn" data-exact-step="1" ${p.exactLength >= 24 ? 'disabled' : ''}>+</button>
-            </div>
-          </div>
-        `
-        : '';
-
-    const errHtml = this.customError ? `<p class="gen-error" data-gen-error></p>` : '';
-
-    body.innerHTML = `
-      <div class="gen-panel gen-panel-modal">
-        <div class="gen-row">
-          <div>
-            <div class="gen-label">Movement</div>
-            <div class="gen-hint">${p.mode === 'ice' ? 'Dots slide to walls or other dots' : 'Dots shift 1 cell together'}</div>
-          </div>
-          ${modeSeg}
-        </div>
-        <div class="gen-row">
-          <div><div class="gen-label">Board size</div></div>
-          ${sizeSeg}
-        </div>
-        <div class="gen-row gen-row-stack">
-          <div>
-            <div class="gen-label">Gimmicks</div>
-            <div class="gen-hint">${gimmicksHint}</div>
-          </div>
-          ${gimmicksPills}
-        </div>
-        <div class="gen-row">
-          <div><div class="gen-label">Colored dots</div></div>
-          ${pawnsSeg}
-        </div>
-        <div class="gen-row">
-          <div>
-            <div class="gen-label">Colors</div>
-            <div class="gen-hint">${p.numColors === 1 ? 'All same color' : p.numColors === p.numPawns ? 'All different colors' : `${p.numColors} color groups`}</div>
-          </div>
-          ${colorsSeg}
-        </div>
-        <div class="gen-row">
-          <div>
-            <div class="gen-label">Neutral dots (○)</div>
-            <div class="gen-hint">Move with colored dots, no goal of their own</div>
-          </div>
-          ${neutralSeg}
-        </div>
-        <div class="gen-row">
-          <div>
-            <div class="gen-label">Solution length</div>
-            <div class="gen-hint">${
-              p.lengthPreset === 'short'
-                ? '4–6 moves'
-                : p.lengthPreset === 'medium'
-                  ? '7–11 moves'
-                  : p.lengthPreset === 'long'
-                    ? '12–18 moves'
-                    : `Target ${p.exactLength} moves`
-            }</div>
-          </div>
-          ${lengthSeg}
-        </div>
-        ${exactRow}
-        ${errHtml}
-      </div>
-    `;
-
-    const errEl = body.querySelector<HTMLElement>('[data-gen-error]');
-    if (errEl && this.customError) errEl.textContent = this.customError;
-
-    const update = (patch: Partial<CustomGenParams>) => {
-      this.customParams = normalizeCustomParams({ ...this.customParams, ...patch });
-      this.customError = null;
-      this.renderCustomModalBody();
-    };
-
-    body.querySelectorAll<HTMLButtonElement>('[data-gen-mode]').forEach((btn) => {
-      btn.addEventListener('click', () => update({ mode: btn.dataset.genMode as GameMode }));
-    });
-    body.querySelectorAll<HTMLButtonElement>('[data-gen-size]').forEach((btn) => {
-      btn.addEventListener('click', () => update({ size: Number(btn.dataset.genSize) }));
-    });
-    body.querySelectorAll<HTMLButtonElement>('[data-gen-gimmick]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const key = btn.dataset.genGimmick as 'vines' | 'cracked' | 'pads' | 'currents' | 'boulder';
-        const turningOn = !this.customParams[key];
-        if (!turningOn) {
-          update({ [key]: false });
-          return;
-        }
-        // Smart auto-swap: clear conflicting gimmick families while preserving compatible pairs.
-        if (key === 'vines' || key === 'cracked') {
-          update({ [key]: true, pads: false, currents: false, boulder: false });
-        } else if (key === 'pads') {
-          update({ pads: true, vines: false, cracked: false, currents: false, boulder: false });
-        } else {
-          update({ [key]: true, vines: false, cracked: false, pads: false });
-        }
-      });
-    });
-    body.querySelectorAll<HTMLButtonElement>('[data-gen-pawns]').forEach((btn) => {
-      btn.addEventListener('click', () => update({ numPawns: Number(btn.dataset.genPawns) }));
-    });
-    body.querySelectorAll<HTMLButtonElement>('[data-gen-colors]').forEach((btn) => {
-      btn.addEventListener('click', () => update({ numColors: Number(btn.dataset.genColors) }));
-    });
-    body.querySelectorAll<HTMLButtonElement>('[data-gen-neutral]').forEach((btn) => {
-      btn.addEventListener('click', () => update({ numNeutral: Number(btn.dataset.genNeutral) }));
-    });
-    body.querySelectorAll<HTMLButtonElement>('[data-gen-length]').forEach((btn) => {
-      btn.addEventListener('click', () => update({ lengthPreset: btn.dataset.genLength as LengthPreset }));
-    });
-    body.querySelectorAll<HTMLButtonElement>('[data-exact-step]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        update({ exactLength: this.customParams.exactLength + Number(btn.dataset.exactStep) });
-      });
-    });
-
-    const exactInput = body.querySelector<HTMLInputElement>('[data-exact-input]');
-    exactInput?.addEventListener('input', () => {
-      const parsed = Number(exactInput.value);
-      if (Number.isFinite(parsed) && parsed >= 3 && parsed <= 24) {
-        this.customParams = normalizeCustomParams({ ...this.customParams, exactLength: parsed });
-      }
-    });
-    exactInput?.addEventListener('change', () => {
-      const parsed = Number(exactInput.value);
-      if (Number.isFinite(parsed)) update({ exactLength: parsed });
-    });
-    exactInput?.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        const parsed = Number(exactInput.value);
-        if (Number.isFinite(parsed)) {
-          this.customParams = normalizeCustomParams({ ...this.customParams, exactLength: parsed });
-        }
-        this.requestCustomPuzzle();
       }
     });
   }
@@ -1925,10 +1133,9 @@ class ShiftApp {
     let navHint = '[ ] prev/next level';
 
     if (this.active.kind === 'book') {
-      const book = this.getBook(this.active.bookId);
-      const level = this.getLevel(this.active.bookId, this.active.levelId);
-      const primary = bookPrimaryBiome(book);
-      bookBtnLabel = `${biomeName(primary)} · ${book.name}`;
+      const book = getBookById(this.active.bookId);
+      const level = getLevelInBook(this.active.bookId, this.active.levelId);
+      bookBtnLabel = `${biomeName(bookPrimaryBiome(book))} · ${book.name}`;
 
       const prevDisabled = level.id <= 1 ? 'disabled' : '';
       const nextDisabled = level.id >= book.levels.length ? 'disabled' : '';
@@ -1942,7 +1149,7 @@ class ShiftApp {
         </div>
       `;
 
-      const prog = this.progress[levelKey(book.id, level.id)];
+      const prog = getLevelProgress(this.progress, level, book.mode);
       bestText = prog ? `${prog.bestMoves} ${tierBadgeText(prog.tier)}` : '—';
 
       const hasNeutral = level.pawns.some((p) => p[0] < 0);
@@ -1951,27 +1158,16 @@ class ShiftApp {
       const hasPads = Boolean(level.pads && level.pads.length > 0);
       const hasCurrents = Boolean(level.currents && level.currents.length > 0);
       const hasBoulders = Boolean(level.boulders && level.boulders.length > 0);
-      if (hasLinks && hasCracked) {
-        ruleNote = 'Linked dots · bricks break on impact';
-      } else if (hasNeutral && hasCracked) {
-        ruleNote = '○ has no goal · bricks break on impact';
-      } else if (hasBoulders && hasCurrents) {
-        ruleNote = 'Push boulders · currents drift dots & boulders';
-      } else if (hasNeutral) {
-        ruleNote = book.mode === 'ice' ? 'Dots slide · ○ has no goal' : '○ has no goal';
-      } else if (hasLinks) {
-        ruleNote = book.mode === 'ice' ? 'Dots slide · frozen pair moves as one' : 'Linked dots move as one';
-      } else if (hasCracked) {
-        ruleNote = book.mode === 'ice' ? 'Dots slide · bricks break on impact' : 'Crumbling bricks break on impact';
-      } else if (hasPads) {
-        ruleNote = book.mode === 'ice' ? 'Dots slide · pads sink when left' : 'Lily pads sink when left';
-      } else if (hasCurrents) {
-        ruleNote = book.mode === 'ice' ? 'Dots slide · currents drift 1 cell' : 'Currents drift resting dots 1 cell';
-      } else if (hasBoulders) {
-        ruleNote = book.mode === 'ice' ? 'Dots slide · shove boulders 1 cell' : 'Push boulders 1 cell into open space';
-      } else if (book.mode === 'ice') {
-        ruleNote = 'Dots slide to walls';
-      }
+      if (hasLinks && hasCracked) ruleNote = 'Linked dots · bricks break on impact';
+      else if (hasNeutral && hasCracked) ruleNote = '○ has no goal · bricks break on impact';
+      else if (hasBoulders && hasCurrents) ruleNote = 'Push boulders · currents drift dots & boulders';
+      else if (hasNeutral) ruleNote = book.mode === 'ice' ? 'Dots slide · ○ has no goal' : '○ has no goal';
+      else if (hasLinks) ruleNote = book.mode === 'ice' ? 'Dots slide · frozen pair moves as one' : 'Linked dots move as one';
+      else if (hasCracked) ruleNote = book.mode === 'ice' ? 'Dots slide · bricks break on impact' : 'Crumbling bricks break on impact';
+      else if (hasPads) ruleNote = book.mode === 'ice' ? 'Dots slide · pads sink when left' : 'Lily pads sink when left';
+      else if (hasCurrents) ruleNote = book.mode === 'ice' ? 'Dots slide · currents drift 1 cell' : 'Currents drift resting dots 1 cell';
+      else if (hasBoulders) ruleNote = book.mode === 'ice' ? 'Dots slide · shove boulders 1 cell' : 'Push boulders 1 cell into open space';
+      else if (book.mode === 'ice') ruleNote = 'Dots slide to walls';
     } else if (this.customPuzzle) {
       const p = this.customParams;
       bookBtnLabel = `Custom #${this.customCounter}`;
@@ -2030,7 +1226,7 @@ class ShiftApp {
 
         <main class="stage-wrap">
           <div class="board-mount" data-board-mount></div>
-          <div class="win-overlay" data-win-overlay aria-hidden="true"></div>
+          <div class="win-overlay" data-win-overlay aria-hidden="true" inert></div>
         </main>
 
         <footer class="controls-bar">
@@ -2042,10 +1238,10 @@ class ShiftApp {
 
         <p class="kbd-hint" data-kbd-hint>${kb.moveDesc} or swipe · ${navHint}</p>
       </div>
-      ${this.renderSettingsModal()}
-      ${this.renderBookPickerModalShell()}
-      ${this.renderBrowseModalShell()}
-      ${this.renderCustomModalShell()}
+      ${renderSettingsModalShell(this.settings, this.activeModal === 'settings')}
+      ${renderBookPickerModalShell(this.activeModal === 'books')}
+      ${renderBrowseModalShell(this.activeModal === 'browse')}
+      ${renderCustomModalShell(this.activeModal === 'custom', this.customGenerating)}
     `;
 
     const mount = this.root.querySelector<HTMLElement>('[data-board-mount]')!;
@@ -2062,7 +1258,6 @@ class ShiftApp {
     );
     mount.appendChild(this.boardView.root);
 
-    // Nav bindings
     this.root.querySelector('[data-open-settings]')?.addEventListener('click', () => this.openModal('settings'));
     this.root.querySelector('[data-open-books]')?.addEventListener('click', () => {
       this.pickerBiome = null;
@@ -2074,7 +1269,7 @@ class ShiftApp {
 
     if (!isCustom && this.active.kind === 'book') {
       const { bookId, levelId } = this.active;
-      const book = this.getBook(bookId);
+      const book = getBookById(bookId);
       this.root.querySelector('[data-prev-level]')?.addEventListener('click', () => {
         if (levelId > 1) this.startLevel(bookId, levelId - 1, 'replace');
       });
@@ -2104,13 +1299,11 @@ class ShiftApp {
       this.root.querySelector('[data-custom-reroll]')?.addEventListener('click', () => this.requestCustomPuzzle());
     }
 
-    // Play controls
     this.root.querySelector('[data-ctrl="undo"]')?.addEventListener('click', () => this.undo());
     this.root.querySelector('[data-ctrl="redo"]')?.addEventListener('click', () => this.redo());
     this.root.querySelector('[data-ctrl="restart"]')?.addEventListener('click', () => this.restart());
     this.root.querySelector('[data-ctrl="hint"]')?.addEventListener('click', () => this.triggerHint());
 
-    // Modal close & settings bindings
     this.root.querySelectorAll('[data-close-modal]').forEach((btn) => {
       btn.addEventListener('click', () => this.closeModals());
     });
@@ -2127,23 +1320,22 @@ class ShiftApp {
       btn.addEventListener('click', () => this.setTheme(btn.dataset.themeOpt as ThemeMode));
     });
 
-    this.syncInPlayClass();
+    this.syncModalVisibility(false);
     this.updatePlayHud();
   }
 
   private updatePlayHud(): void {
-    const moves = this.historyIndex;
     const movesEl = this.root.querySelector('[data-hud-moves]');
-    if (movesEl) movesEl.textContent = String(moves);
+    if (movesEl) movesEl.textContent = String(this.historyIndex);
 
-    const prog =
-      this.active.kind === 'book'
-        ? this.progress[levelKey(this.active.bookId, this.active.levelId)]
-        : this.customBest;
-    const bestEl = this.root.querySelector('[data-hud-best]');
-    if (bestEl) {
-      bestEl.textContent = prog ? `${prog.bestMoves} ${tierBadgeText(prog.tier)}` : '—';
+    let prog: LevelProgress | null | undefined = this.customBest;
+    if (this.active.kind === 'book') {
+      const book = getBookById(this.active.bookId);
+      const level = getLevelInBook(this.active.bookId, this.active.levelId);
+      prog = getLevelProgress(this.progress, level, book.mode);
     }
+    const bestEl = this.root.querySelector('[data-hud-best]');
+    if (bestEl) bestEl.textContent = prog ? `${prog.bestMoves} ${tierBadgeText(prog.tier)}` : '—';
 
     const undoBtn = this.root.querySelector<HTMLButtonElement>('[data-ctrl="undo"]');
     const redoBtn = this.root.querySelector<HTMLButtonElement>('[data-ctrl="redo"]');
@@ -2183,6 +1375,7 @@ class ShiftApp {
     `;
     overlay.classList.add('visible');
     overlay.setAttribute('aria-hidden', 'false');
+    overlay.inert = false;
 
     overlay.querySelector('[data-win-replay]')?.addEventListener('click', () => this.restart());
     overlay.querySelector('[data-win-next]')?.addEventListener('click', () => this.nextLevel());
@@ -2193,6 +1386,7 @@ class ShiftApp {
     if (!overlay) return;
     overlay.classList.remove('visible');
     overlay.setAttribute('aria-hidden', 'true');
+    overlay.inert = true;
   }
 }
 

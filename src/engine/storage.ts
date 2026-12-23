@@ -1,5 +1,5 @@
 import { isBetterTier } from './scoring';
-import type { LevelProgress, RewardTier, SettingsState, ThemeMode } from './types';
+import type { BookData, GameMode, LevelData, LevelProgress, RewardTier, SettingsState, ThemeMode } from './types';
 
 const PROGRESS_KEY = 'shift-move-progress-v1';
 const SETTINGS_KEY = 'shift-move-settings-v1';
@@ -8,17 +8,128 @@ const BOOK_LEVEL_KEY = 'shift-book-level-v1';
 
 export type ProgressMap = Record<string, LevelProgress>;
 
-export function levelKey(bookId: number, levelId: number): string {
-  return `${bookId}:${levelId}`;
+function fnv1a32(str: string, seed: number): number {
+  let h = seed >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h >>> 0;
 }
 
-export function loadProgress(): ProgressMap {
+/**
+ * Stable 64-bit content hash for a puzzle (mode + board geometry + starting dots & goals).
+ * Used as the save key so player progress survives book renumbering or reordering.
+ */
+export function puzzleHash(level: LevelData, mode: GameMode): string {
+  const numSort = (arr?: number[]) => (arr && arr.length > 0 ? arr.slice().sort((a, b) => a - b).join(',') : '');
+  const hasLinks = Boolean(level.links && level.links.length > 0);
+  const pawnsStr = (hasLinks
+    ? level.pawns
+    : level.pawns.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1])
+  )
+    .map(([c, p]) => `${c}:${p}`)
+    .join(',');
+  const goalsStr = level.goals
+    .slice()
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1])
+    .map(([c, p]) => `${c}:${p}`)
+    .join(',');
+  const currentsStr =
+    level.currents && level.currents.length > 0
+      ? level.currents
+          .slice()
+          .sort((a, b) => a[0] - b[0])
+          .map(([cell, dir]) => `${cell}${dir}`)
+          .join(',')
+      : '';
+  const linksStr = hasLinks
+    ? level.links!
+        .map(([a, b]) => (a < b ? `${a}-${b}` : `${b}-${a}`))
+        .sort()
+        .join(',')
+    : '';
+
+  const canonical = [
+    mode,
+    level.size,
+    numSort(level.walls),
+    numSort(level.cracked),
+    numSort(level.pads),
+    currentsStr,
+    numSort(level.boulders),
+    linksStr,
+    pawnsStr,
+    goalsStr,
+  ].join('|');
+
+  const h1 = fnv1a32(canonical, 0x811c9dc5).toString(16).padStart(8, '0');
+  const h2 = fnv1a32(canonical, 0x84222325).toString(16).padStart(8, '0');
+  return `h:${h1}${h2}`;
+}
+
+export function getLevelProgress(map: ProgressMap, level: LevelData, mode: GameMode): LevelProgress | undefined {
+  return map[puzzleHash(level, mode)];
+}
+
+function mergeProgressEntry(existing: LevelProgress | undefined, incoming: LevelProgress): LevelProgress {
+  if (!existing) return incoming;
+  return {
+    bestMoves: Math.min(existing.bestMoves, incoming.bestMoves),
+    tier: isBetterTier(incoming.tier, existing.tier) ? incoming.tier : existing.tier,
+  };
+}
+
+/**
+ * Migrates legacy `bookId:levelId` save keys to content-hashed keys (`h:...`)
+ * without losing any solved levels, best move counts, or reward tiers.
+ */
+export function migrateProgressToHashes(raw: ProgressMap, books: readonly BookData[]): {
+  map: ProgressMap;
+  migrated: boolean;
+} {
+  const legacyRe = /^(\d+):(\d+)$/;
+  let migrated = false;
+  const out: ProgressMap = {};
+  let bookLookup: Map<number, BookData> | null = null;
+
+  for (const [key, entry] of Object.entries(raw)) {
+    if (!entry || typeof entry.bestMoves !== 'number' || typeof entry.tier !== 'string') continue;
+    const m = legacyRe.exec(key);
+    if (!m) {
+      out[key] = mergeProgressEntry(out[key], entry);
+      continue;
+    }
+    if (!bookLookup) {
+      bookLookup = new Map(books.map((b) => [b.id, b]));
+    }
+    const book = bookLookup.get(Number(m[1]));
+    const level = book?.levels.find((l) => l.id === Number(m[2]));
+    if (book && level) {
+      const hKey = puzzleHash(level, book.mode);
+      out[hKey] = mergeProgressEntry(out[hKey], entry);
+      migrated = true;
+    } else {
+      // Preserve unrecognized legacy entries rather than silently discarding them
+      out[key] = mergeProgressEntry(out[key], entry);
+    }
+  }
+  return { map: out, migrated };
+}
+
+export function loadProgress(books?: readonly BookData[]): ProgressMap {
   try {
     const raw = localStorage.getItem(PROGRESS_KEY);
     if (!raw) return {};
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-    return parsed as ProgressMap;
+    const map = parsed as ProgressMap;
+    if (books && books.length > 0) {
+      const res = migrateProgressToHashes(map, books);
+      if (res.migrated) saveProgress(res.map);
+      return res.map;
+    }
+    return map;
   } catch {
     return {};
   }
@@ -34,12 +145,12 @@ export function saveProgress(map: ProgressMap): void {
 
 export function recordSolve(
   map: ProgressMap,
-  bookId: number,
-  levelId: number,
+  level: LevelData,
+  mode: GameMode,
   moves: number,
   tier: RewardTier
 ): { updated: ProgressMap; isNewBest: boolean } {
-  const key = levelKey(bookId, levelId);
+  const key = puzzleHash(level, mode);
   const prev = map[key];
   if (!prev) {
     const updated = { ...map, [key]: { bestMoves: moves, tier } };

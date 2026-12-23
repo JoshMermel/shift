@@ -1,0 +1,614 @@
+import { BIOMES, allBooks, biomeName, bookBiomes, bookPrimaryBiome, booksInBiome, getBookById } from '../data/biomes';
+import { maxTotalPawnsForParams, normalizeCustomParams } from '../engine/generator';
+import { tierBadgeText } from '../engine/scoring';
+import { getLevelProgress, type ProgressMap } from '../engine/storage';
+import type {
+  Biome,
+  BookData,
+  CustomGenParams,
+  GameMode,
+  LengthPreset,
+  SettingsState,
+} from '../engine/types';
+
+export interface BookStats {
+  cleared: number;
+  trophies: number;
+  stars: number;
+}
+
+export function computeBookStats(book: BookData, progress: ProgressMap): BookStats {
+  let cleared = 0;
+  let trophies = 0;
+  let stars = 0;
+  for (const lv of book.levels) {
+    const p = getLevelProgress(progress, lv, book.mode);
+    if (!p) continue;
+    cleared++;
+    if (p.tier === 'trophies') {
+      trophies++;
+      stars += 3;
+    } else if (p.tier === 'stars3') {
+      stars += 3;
+    } else if (p.tier === 'stars2') {
+      stars += 2;
+    } else if (p.tier === 'stars1') {
+      stars += 1;
+    }
+  }
+  return { cleared, trophies, stars };
+}
+
+export function renderSettingsModalShell(settings: SettingsState, open: boolean): string {
+  const soundOn = !settings.muted;
+  const hapticsOn = settings.haptics;
+  const cbOn = settings.colorBlind;
+  const vimOn = settings.vimMode;
+  const theme = settings.theme;
+  return `
+    <div class="modal-backdrop ${open ? 'visible' : ''}" data-settings-modal aria-hidden="${!open}" ${open ? '' : 'inert'}>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-label="Settings">
+        <div class="modal-header">
+          <h3>Settings</h3>
+          <button type="button" class="text-btn" data-close-modal>Done</button>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">Appearance</div>
+            <div class="setting-desc">Match your device or choose a theme.</div>
+          </div>
+          <div class="seg-group" role="group" aria-label="Theme">
+            <button type="button" class="seg-btn ${theme === 'system' ? 'is-active' : ''}" data-theme-opt="system" aria-pressed="${theme === 'system'}">Auto</button>
+            <button type="button" class="seg-btn ${theme === 'light' ? 'is-active' : ''}" data-theme-opt="light" aria-pressed="${theme === 'light'}">Light</button>
+            <button type="button" class="seg-btn ${theme === 'dark' ? 'is-active' : ''}" data-theme-opt="dark" aria-pressed="${theme === 'dark'}">Dark</button>
+          </div>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">Sound effects</div>
+            <div class="setting-desc">Biome synth chimes on moves and solves.</div>
+          </div>
+          <button type="button" class="toggle-btn ${soundOn ? 'is-on' : ''}" data-toggle="sound" aria-pressed="${soundOn}">${soundOn ? 'On' : 'Off'}</button>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">Haptics</div>
+            <div class="setting-desc">Subtle mobile vibration on bumps, goal locks, and solves.</div>
+          </div>
+          <button type="button" class="toggle-btn ${hapticsOn ? 'is-on' : ''}" data-toggle="haptics" aria-pressed="${hapticsOn}">${hapticsOn ? 'On' : 'Off'}</button>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">Color-blind mode</div>
+            <div class="setting-desc">Color-blind-safe palette and matching shapes (● ▲ ■ ◆ ★) on dots and goals.</div>
+          </div>
+          <button type="button" class="toggle-btn ${cbOn ? 'is-on' : ''}" data-toggle="colorblind" aria-pressed="${cbOn}">${cbOn ? 'On' : 'Off'}</button>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">Vim mode</div>
+            <div class="setting-desc">hjkl move · u undo · r redo · x reset · / hint</div>
+          </div>
+          <button type="button" class="toggle-btn ${vimOn ? 'is-on' : ''}" data-toggle="vim" aria-pressed="${vimOn}">${vimOn ? 'On' : 'Off'}</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+export function renderBookPickerModalShell(open: boolean): string {
+  return `
+    <div class="modal-backdrop ${open ? 'visible' : ''}" data-book-modal aria-hidden="${!open}" ${open ? '' : 'inert'}>
+      <div class="modal-card modal-card-wide" role="dialog" aria-modal="true" aria-label="Choose a biome">
+        <div class="modal-header">
+          <h3 data-book-picker-title>Choose a biome</h3>
+          <button type="button" class="text-btn" data-close-modal>Done</button>
+        </div>
+        <div class="modal-scroll" data-book-picker-body></div>
+      </div>
+    </div>
+  `;
+}
+
+export function renderBookPickerBody(
+  body: HTMLElement,
+  titleEl: HTMLElement | null,
+  opts: {
+    pickerBiome: Biome | null;
+    currentBookId: number | null;
+    isCustomActive: boolean;
+    progress: ProgressMap;
+    onPickBiome: (biome: Biome) => void;
+    onPickCustom: () => void;
+    onBack: () => void;
+    onChooseBook: (bookId: number) => void;
+  }
+): void {
+  if (titleEl) {
+    titleEl.textContent = opts.pickerBiome === null ? 'Choose a biome' : 'Choose a book';
+  }
+  const currentBiomes = opts.currentBookId !== null ? bookBiomes(getBookById(opts.currentBookId)) : [];
+
+  if (opts.pickerBiome === null) {
+    const totalAll = allBooks.reduce((s, b) => s + b.levels.length, 0);
+    let clearedAll = 0;
+    let trophiesAll = 0;
+    for (const b of allBooks) {
+      const st = computeBookStats(b, opts.progress);
+      clearedAll += st.cleared;
+      trophiesAll += st.trophies;
+    }
+
+    const cardsHtml = BIOMES.map((bm) => {
+      const books = booksInBiome(bm.id);
+      const total = books.reduce((s, b) => s + b.levels.length, 0);
+      let cleared = 0;
+      let trophies = 0;
+      for (const b of books) {
+        const st = computeBookStats(b, opts.progress);
+        cleared += st.cleared;
+        trophies += st.trophies;
+      }
+      const isCurrent = currentBiomes.includes(bm.id);
+      const metaParts = [`${books.length} ${books.length === 1 ? 'book' : 'books'}`];
+      if (cleared > 0) metaParts.push(`${cleared}/${total} solved`);
+      if (trophies > 0) metaParts.push(`🏆 ${trophies}`);
+      return `
+        <button type="button" class="bp-card ${isCurrent ? 'is-current' : ''}" data-pick-biome="${bm.id}" ${isCurrent ? 'aria-current="true"' : ''}>
+          <div class="bp-card-head">
+            <span class="bp-swatch bp-swatch-${bm.id}" aria-hidden="true"></span>
+            <span class="bp-card-name">${bm.name}</span>
+          </div>
+          <div class="bp-card-blurb">${bm.blurb}</div>
+          <div class="bp-card-meta">${metaParts.join(' · ')}</div>
+        </button>
+      `;
+    }).join('');
+
+    body.innerHTML = `
+      <div class="bp-summary">
+        <span><strong>${clearedAll}</strong> / ${totalAll} solved</span>
+        <span>·</span>
+        <span>🏆 <strong>${trophiesAll}</strong> perfect</span>
+      </div>
+      <div class="bp-cards">
+        ${cardsHtml}
+        <button type="button" class="bp-card bp-card-full ${opts.isCustomActive ? 'is-current' : ''}" data-pick-custom>
+          <div class="bp-card-head">
+            <span class="bp-card-name">Custom Generator</span>
+          </div>
+          <div class="bp-card-blurb">Build a fresh puzzle on demand — mix physics, gimmicks, size, dots, and length.</div>
+        </button>
+      </div>
+    `;
+
+    body.querySelectorAll<HTMLButtonElement>('[data-pick-biome]').forEach((btn) => {
+      btn.addEventListener('click', () => opts.onPickBiome(btn.dataset.pickBiome as Biome));
+    });
+    body.querySelector('[data-pick-custom]')?.addEventListener('click', opts.onPickCustom);
+    return;
+  }
+
+  const bm = BIOMES.find((b) => b.id === opts.pickerBiome)!;
+  const books = booksInBiome(bm.id);
+  const coreBooks = books.filter((b) => bookBiomes(b).length === 1);
+  const crossoverBooks = books.filter((b) => bookBiomes(b).length > 1);
+  const total = books.reduce((s, b) => s + b.levels.length, 0);
+  let cleared = 0;
+  let trophies = 0;
+  for (const b of books) {
+    const st = computeBookStats(b, opts.progress);
+    cleared += st.cleared;
+    trophies += st.trophies;
+  }
+
+  const renderBookRow = (book: BookData) => {
+    const st = computeBookStats(book, opts.progress);
+    const isCurrent = book.id === opts.currentBookId;
+    const biomes = bookBiomes(book);
+    const hybridTag =
+      biomes.length > 1
+        ? `<span class="bp-hybrid-tag">${biomes.map((id) => biomeName(id)).join(' + ')}</span>`
+        : '';
+    const trophyStr = st.trophies > 0 ? `<span class="book-trophies">🏆 ${st.trophies}</span>` : '';
+    const countDone = st.cleared >= book.levels.length ? ' is-done' : '';
+    return `
+      <button type="button" class="bp-book ${isCurrent ? 'is-current' : ''}" data-choose-book="${book.id}" ${isCurrent ? 'aria-current="true"' : ''}>
+        <div class="bp-book-main">
+          <div class="bp-book-title-row">
+            <span class="bp-book-title">${book.name}</span>
+            ${hybridTag}
+          </div>
+          ${book.subtitle ? `<div class="bp-book-sub">${book.subtitle}</div>` : ''}
+        </div>
+        <div class="book-row-right">
+          ${trophyStr}
+          <span class="book-count${countDone}">${st.cleared}/${book.levels.length}</span>
+        </div>
+      </button>
+    `;
+  };
+
+  const coreHtml = coreBooks.length > 0 ? `<div class="bp-list">${coreBooks.map(renderBookRow).join('')}</div>` : '';
+  const crossoverHtml =
+    crossoverBooks.length > 0
+      ? `
+        <div class="bp-section-label">Crossovers</div>
+        <div class="bp-list">${crossoverBooks.map(renderBookRow).join('')}</div>
+      `
+      : '';
+
+  body.innerHTML = `
+    <div class="bp-drill-head">
+      <button type="button" class="text-btn bp-back" data-picker-back>← All biomes</button>
+      <div class="bp-drill-info">
+        <div class="bp-drill-title">
+          <span class="bp-swatch bp-swatch-${bm.id}" aria-hidden="true"></span>
+          <span>${bm.name}</span>
+        </div>
+        <div class="bp-drill-sub">${bm.rule}</div>
+      </div>
+    </div>
+    <div class="bp-summary">
+      <span><strong>${cleared}</strong> / ${total} solved</span>
+      <span>·</span>
+      <span>🏆 <strong>${trophies}</strong> perfect</span>
+    </div>
+    ${coreHtml}
+    ${crossoverHtml}
+  `;
+
+  body.scrollTop = 0;
+  body.querySelector('[data-picker-back]')?.addEventListener('click', opts.onBack);
+  body.querySelectorAll<HTMLButtonElement>('[data-choose-book]').forEach((btn) => {
+    btn.addEventListener('click', () => opts.onChooseBook(Number(btn.dataset.chooseBook)));
+  });
+}
+
+export function renderBrowseModalShell(open: boolean): string {
+  return `
+    <div class="modal-backdrop ${open ? 'visible' : ''}" data-browse-modal aria-hidden="${!open}" ${open ? '' : 'inert'}>
+      <div class="modal-card modal-card-wide" role="dialog" aria-modal="true" aria-label="Browse puzzles">
+        <div class="modal-header">
+          <h3 data-browse-title>Browse puzzles</h3>
+          <button type="button" class="text-btn" data-close-modal>Done</button>
+        </div>
+        <div class="modal-scroll" data-browse-body></div>
+      </div>
+    </div>
+  `;
+}
+
+export function renderBrowseBody(
+  body: HTMLElement,
+  titleEl: HTMLElement | null,
+  opts: {
+    book: BookData;
+    currentLevelId: number;
+    progress: ProgressMap;
+    note: string | null;
+    onJumpFirstUnsolved: () => void;
+    onPickLevel: (levelId: number) => void;
+  }
+): void {
+  const { book, currentLevelId, progress, note } = opts;
+  const st = computeBookStats(book, progress);
+  if (titleEl) {
+    titleEl.textContent = `${biomeName(bookPrimaryBiome(book))} · ${book.name}`;
+  }
+
+  const tiles = book.levels
+    .map((lv) => {
+      const prog = getLevelProgress(progress, lv, book.mode);
+      const tier = prog?.tier ?? 'none';
+      const badge = tierBadgeText(tier);
+      const isCurrent = lv.id === currentLevelId ? ' is-current' : '';
+      return `
+        <button type="button" class="browse-tile tier-${tier}${isCurrent}" data-browse-pick="${lv.id}" ${isCurrent ? 'aria-current="true"' : ''}>
+          <span class="browse-tile-num">${lv.id}</span>
+          ${badge ? `<span class="browse-tile-badge">${badge}</span>` : ''}
+        </button>
+      `;
+    })
+    .join('');
+
+  const noteHtml = note ? `<div class="browse-note">${note}</div>` : '';
+
+  body.innerHTML = `
+    <div class="bp-summary">
+      <span><strong>${st.cleared}</strong> / ${book.levels.length} solved</span>
+      <span>·</span>
+      <span>🏆 <strong>${st.trophies}</strong> perfect</span>
+    </div>
+    <div class="browse-toolbar">
+      <div class="browse-legend">
+        <span class="legend-item"><span class="legend-dot legend-trophy"></span>Perfect</span>
+        <span class="legend-item"><span class="legend-dot legend-solved"></span>Solved</span>
+        <span class="legend-item"><span class="legend-dot legend-current"></span>Current</span>
+      </div>
+      <button type="button" class="text-btn browse-jump-btn" data-browse-jump>→ First unsolved</button>
+    </div>
+    ${noteHtml}
+    <div class="browse-grid">${tiles}</div>
+  `;
+
+  body.querySelector('[data-browse-jump]')?.addEventListener('click', opts.onJumpFirstUnsolved);
+  body.querySelectorAll<HTMLButtonElement>('[data-browse-pick]').forEach((btn) => {
+    btn.addEventListener('click', () => opts.onPickLevel(Number(btn.dataset.browsePick)));
+  });
+
+  requestAnimationFrame(() => {
+    body.querySelector<HTMLElement>('.browse-tile.is-current')?.scrollIntoView({ block: 'center', behavior: 'instant' });
+  });
+}
+
+export function renderCustomModalShell(open: boolean, generating: boolean): string {
+  return `
+    <div class="modal-backdrop ${open ? 'visible' : ''}" data-custom-modal aria-hidden="${!open}" ${open ? '' : 'inert'}>
+      <div class="modal-card modal-card-wide" role="dialog" aria-modal="true" aria-label="Custom Puzzle Generator">
+        <div class="modal-header">
+          <h3>Custom Generator</h3>
+          <button type="button" class="text-btn" data-close-modal>Done</button>
+        </div>
+        <div class="modal-scroll" data-custom-modal-body></div>
+        <div class="gen-modal-footer">
+          <button type="button" class="btn-primary gen-submit" data-generate-custom ${generating ? 'disabled' : ''}>
+            ${generating ? 'Generating…' : 'Generate Puzzle'}
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+export function renderCustomBody(
+  body: HTMLElement,
+  opts: {
+    params: CustomGenParams;
+    error: string | null;
+    onUpdate: (patch: Partial<CustomGenParams>, rerender: boolean) => void;
+    onGenerate: () => void;
+  }
+): CustomGenParams {
+  const p = normalizeCustomParams(opts.params);
+  const maxTotal = maxTotalPawnsForParams(p);
+  const maxColored = Math.min(5, maxTotal);
+  const minColored = p.vines ? 2 : 1;
+  const maxNeutral = Math.min(2, Math.max(0, maxTotal - p.numPawns));
+
+  const seg = (group: string, options: { value: string; label: string; active: boolean; disabled?: boolean }[]) =>
+    `<div class="seg-group">${options
+      .map(
+        (o) =>
+          `<button type="button" class="seg-btn ${o.active ? 'is-active' : ''}" data-gen-${group}="${o.value}" ${
+            o.disabled ? 'disabled' : ''
+          }>${o.label}</button>`
+      )
+      .join('')}</div>`;
+
+  const modeSeg = seg('mode', [
+    { value: 'classic', label: 'Classic', active: p.mode === 'classic' },
+    { value: 'ice', label: 'Ice', active: p.mode === 'ice' },
+  ]);
+
+  const sizeSeg = seg(
+    'size',
+    [3, 4, 5, 6, 7].map((s) => ({ value: String(s), label: `${s}×${s}`, active: p.size === s }))
+  );
+
+  const gimmickDefs: { key: 'vines' | 'cracked' | 'pads' | 'currents' | 'boulder'; label: string }[] = [
+    { key: 'vines', label: 'Vines' },
+    { key: 'cracked', label: 'Bricks' },
+    { key: 'pads', label: 'Pads' },
+    { key: 'currents', label: 'Currents' },
+    { key: 'boulder', label: 'Boulder' },
+  ];
+  const gimmicksDisabled = p.size < 4;
+  const activeGimmickNames: string[] = [];
+  if (p.vines) activeGimmickNames.push('Vine-linked pair');
+  if (p.cracked) activeGimmickNames.push('Crumbling bricks');
+  if (p.pads) activeGimmickNames.push('Sinking lily pads');
+  if (p.currents) activeGimmickNames.push('Water currents');
+  if (p.boulder) activeGimmickNames.push('Pushable boulder');
+  const gimmicksHint = gimmicksDisabled
+    ? 'Available on 4×4+ boards'
+    : activeGimmickNames.length > 0
+      ? activeGimmickNames.join(' + ')
+      : 'Optional · Vines+Bricks or Currents+Boulder combine';
+  const gimmicksPills = `<div class="gimmick-pills">${gimmickDefs
+    .map((g) => {
+      const active = Boolean(p[g.key]);
+      return `<button type="button" class="gimmick-pill ${active ? 'is-active' : ''}" data-gen-gimmick="${g.key}" aria-pressed="${active}" ${
+        gimmicksDisabled ? 'disabled' : ''
+      }>${g.label}</button>`;
+    })
+    .join('')}</div>`;
+
+  const pawnsSeg = seg(
+    'pawns',
+    [1, 2, 3, 4, 5].map((n) => ({
+      value: String(n),
+      label: String(n),
+      active: p.numPawns === n,
+      disabled: n < minColored || n > maxColored,
+    }))
+  );
+
+  const colorsSeg = seg(
+    'colors',
+    [1, 2, 3, 4, 5].map((c) => ({
+      value: String(c),
+      label: String(c),
+      active: p.numColors === c,
+      disabled: c > p.numPawns,
+    }))
+  );
+
+  const neutralSeg = seg(
+    'neutral',
+    [0, 1, 2].map((n) => ({
+      value: String(n),
+      label: String(n),
+      active: p.numNeutral === n,
+      disabled: n > maxNeutral,
+    }))
+  );
+
+  const lengthSeg = seg('length', [
+    { value: 'short', label: 'Short', active: p.lengthPreset === 'short' },
+    { value: 'medium', label: 'Med', active: p.lengthPreset === 'medium' },
+    { value: 'long', label: 'Long', active: p.lengthPreset === 'long' },
+    { value: 'exact', label: 'Exact', active: p.lengthPreset === 'exact' },
+  ]);
+
+  const exactRow =
+    p.lengthPreset === 'exact'
+      ? `
+        <div class="gen-row">
+          <div>
+            <div class="gen-label">Exact moves</div>
+            <div class="gen-hint">3 to 24 optimal moves</div>
+          </div>
+          <div class="stepper">
+            <button type="button" class="stepper-btn" data-exact-step="-1" ${p.exactLength <= 3 ? 'disabled' : ''}>−</button>
+            <input
+              type="number"
+              class="stepper-input"
+              data-exact-input
+              min="3"
+              max="24"
+              value="${p.exactLength}"
+              aria-label="Exact solution length"
+            />
+            <button type="button" class="stepper-btn" data-exact-step="1" ${p.exactLength >= 24 ? 'disabled' : ''}>+</button>
+          </div>
+        </div>
+      `
+      : '';
+
+  const errHtml = opts.error ? `<p class="gen-error" data-gen-error></p>` : '';
+
+  body.innerHTML = `
+    <div class="gen-panel gen-panel-modal">
+      <div class="gen-row">
+        <div>
+          <div class="gen-label">Movement</div>
+          <div class="gen-hint">${p.mode === 'ice' ? 'Dots slide to walls or other dots' : 'Dots shift 1 cell together'}</div>
+        </div>
+        ${modeSeg}
+      </div>
+      <div class="gen-row">
+        <div><div class="gen-label">Board size</div></div>
+        ${sizeSeg}
+      </div>
+      <div class="gen-row gen-row-stack">
+        <div>
+          <div class="gen-label">Gimmicks</div>
+          <div class="gen-hint">${gimmicksHint}</div>
+        </div>
+        ${gimmicksPills}
+      </div>
+      <div class="gen-row">
+        <div><div class="gen-label">Colored dots</div></div>
+        ${pawnsSeg}
+      </div>
+      <div class="gen-row">
+        <div>
+          <div class="gen-label">Colors</div>
+          <div class="gen-hint">${p.numColors === 1 ? 'All same color' : p.numColors === p.numPawns ? 'All different colors' : `${p.numColors} color groups`}</div>
+        </div>
+        ${colorsSeg}
+      </div>
+      <div class="gen-row">
+        <div>
+          <div class="gen-label">Neutral dots (○)</div>
+          <div class="gen-hint">Move with colored dots, no goal of their own</div>
+        </div>
+        ${neutralSeg}
+      </div>
+      <div class="gen-row">
+        <div>
+          <div class="gen-label">Solution length</div>
+          <div class="gen-hint">${
+            p.lengthPreset === 'short'
+              ? '4–6 moves'
+              : p.lengthPreset === 'medium'
+                ? '7–11 moves'
+                : p.lengthPreset === 'long'
+                  ? '12–18 moves'
+                  : `Target ${p.exactLength} moves`
+          }</div>
+        </div>
+        ${lengthSeg}
+      </div>
+      ${exactRow}
+      ${errHtml}
+    </div>
+  `;
+
+  const errEl = body.querySelector<HTMLElement>('[data-gen-error]');
+  if (errEl && opts.error) errEl.textContent = opts.error;
+
+  body.querySelectorAll<HTMLButtonElement>('[data-gen-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => opts.onUpdate({ mode: btn.dataset.genMode as GameMode }, true));
+  });
+  body.querySelectorAll<HTMLButtonElement>('[data-gen-size]').forEach((btn) => {
+    btn.addEventListener('click', () => opts.onUpdate({ size: Number(btn.dataset.genSize) }, true));
+  });
+  body.querySelectorAll<HTMLButtonElement>('[data-gen-gimmick]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.genGimmick as 'vines' | 'cracked' | 'pads' | 'currents' | 'boulder';
+      const turningOn = !p[key];
+      if (!turningOn) {
+        opts.onUpdate({ [key]: false }, true);
+        return;
+      }
+      if (key === 'vines' || key === 'cracked') {
+        opts.onUpdate({ [key]: true, pads: false, currents: false, boulder: false }, true);
+      } else if (key === 'pads') {
+        opts.onUpdate({ pads: true, vines: false, cracked: false, currents: false, boulder: false }, true);
+      } else {
+        opts.onUpdate({ [key]: true, vines: false, cracked: false, pads: false }, true);
+      }
+    });
+  });
+  body.querySelectorAll<HTMLButtonElement>('[data-gen-pawns]').forEach((btn) => {
+    btn.addEventListener('click', () => opts.onUpdate({ numPawns: Number(btn.dataset.genPawns) }, true));
+  });
+  body.querySelectorAll<HTMLButtonElement>('[data-gen-colors]').forEach((btn) => {
+    btn.addEventListener('click', () => opts.onUpdate({ numColors: Number(btn.dataset.genColors) }, true));
+  });
+  body.querySelectorAll<HTMLButtonElement>('[data-gen-neutral]').forEach((btn) => {
+    btn.addEventListener('click', () => opts.onUpdate({ numNeutral: Number(btn.dataset.genNeutral) }, true));
+  });
+  body.querySelectorAll<HTMLButtonElement>('[data-gen-length]').forEach((btn) => {
+    btn.addEventListener('click', () => opts.onUpdate({ lengthPreset: btn.dataset.genLength as LengthPreset }, true));
+  });
+  body.querySelectorAll<HTMLButtonElement>('[data-exact-step]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      opts.onUpdate({ exactLength: p.exactLength + Number(btn.dataset.exactStep) }, true);
+    });
+  });
+
+  const exactInput = body.querySelector<HTMLInputElement>('[data-exact-input]');
+  exactInput?.addEventListener('input', () => {
+    const parsed = Number(exactInput.value);
+    if (Number.isFinite(parsed) && parsed >= 3 && parsed <= 24) {
+      opts.onUpdate({ exactLength: parsed }, false);
+    }
+  });
+  exactInput?.addEventListener('change', () => {
+    const parsed = Number(exactInput.value);
+    if (Number.isFinite(parsed)) opts.onUpdate({ exactLength: parsed }, true);
+  });
+  exactInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const parsed = Number(exactInput.value);
+      if (Number.isFinite(parsed)) opts.onUpdate({ exactLength: parsed }, false);
+      opts.onGenerate();
+    }
+  });
+
+  return p;
+}

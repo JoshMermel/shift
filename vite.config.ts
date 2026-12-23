@@ -26,7 +26,7 @@ function offlinePwaPlugin(): Plugin {
             walk(full);
           } else {
             const rel = relative(outDir, full).replaceAll('\\', '/');
-            if (rel === 'sw.js') continue;
+            if (rel === 'sw.js' || rel === 'icons/og-image.png') continue;
             files.push('./' + rel);
             hash.update(rel);
             hash.update(readFileSync(full));
