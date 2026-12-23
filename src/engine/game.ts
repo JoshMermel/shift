@@ -160,7 +160,8 @@ export function stepLevel(
   pawns: PawnState[],
   dir: Direction,
   mode: GameMode = 'classic',
-  intactCracked?: number[]
+  intactCracked?: number[],
+  intactPads?: number[]
 ): StepOutcome {
   if (level.links && level.links.length > 0) {
     return stepLevelLinked(level, pawns, dir, mode);
@@ -172,6 +173,16 @@ export function stepLevel(
   const crackedSet = activeCracked.length > 0 ? new Set(activeCracked) : null;
   const brokenSet = crackedSet ? new Set<number>() : null;
 
+  const hasPads = Boolean(level.pads && level.pads.length > 0);
+  const activePads = hasPads ? (intactPads ?? level.pads ?? []) : [];
+  const intactPadSet = hasPads ? new Set(activePads) : null;
+  if (hasPads && level.pads) {
+    for (const p of level.pads) {
+      if (!intactPadSet!.has(p)) wallSet.add(p); // sunk pad = impassable water
+    }
+  }
+  const touchedPadSet = hasPads ? new Set<number>() : null;
+
   // Process pawns front-to-back along movement direction so chains resolve simultaneously.
   const order = pawns
     .map((p, idx) => ({ idx, p }))
@@ -182,7 +193,7 @@ export function stepLevel(
     });
 
   const occupied = new Set<number>();
-  const nextPawns: PawnState[] = new Array(pawns.length);
+  const swipePawns: PawnState[] = new Array(pawns.length);
   const movedIds: number[] = [];
   const blockedIds: number[] = [];
   const newlySeatedIds: number[] = [];
@@ -204,6 +215,8 @@ export function stepLevel(
           break;
         }
         if (wallSet.has(npos) || occupied.has(npos)) break;
+        const curPos = r * size + c;
+        if (intactPadSet?.has(curPos)) touchedPadSet!.add(curPos);
         r = nr;
         c = nc;
         slid++;
@@ -216,6 +229,8 @@ export function stepLevel(
         if (crackedSet?.has(npos)) {
           brokenSet!.add(npos);
         } else if (!wallSet.has(npos) && !occupied.has(npos)) {
+          const curPos = r * size + c;
+          if (intactPadSet?.has(curPos)) touchedPadSet!.add(curPos);
           r = nr;
           c = nc;
           slid = 1;
@@ -225,7 +240,7 @@ export function stepLevel(
 
     const finalPos = r * size + c;
     occupied.add(finalPos);
-    nextPawns[idx] = { ...p, pos: finalPos };
+    swipePawns[idx] = { ...p, pos: finalPos };
 
     if (slid > 0) {
       movedIds.push(p.id);
@@ -238,6 +253,103 @@ export function stepLevel(
     }
   }
 
+  // Tide Pool: Phase 2 simultaneous 1-cell water current drift
+  if (level.currents && level.currents.length > 0) {
+    const currMap = new Map<number, Direction>(level.currents);
+    const nPawns = swipePawns.length;
+    const midPos = swipePawns.map((p) => p.pos);
+    const target = new Array<number>(nPawns);
+    const canDrift = new Array<boolean>(nPawns).fill(false);
+
+    for (let i = 0; i < nPawns; i++) {
+      const cd = currMap.get(midPos[i]);
+      if (!cd) {
+        target[i] = midPos[i];
+      } else {
+        const [cdr, cdc] = DIR_DELTA[cd];
+        const nr = Math.floor(midPos[i] / size) + cdr;
+        const nc = (midPos[i] % size) + cdc;
+        if (nr < 0 || nr >= size || nc < 0 || nc >= size || wallSet.has(nr * size + nc)) {
+          target[i] = midPos[i];
+        } else {
+          target[i] = nr * size + nc;
+          canDrift[i] = true;
+        }
+      }
+    }
+
+    let loopChanged = true;
+    while (loopChanged) {
+      loopChanged = false;
+      const statOcc = new Set<number>();
+      const tCount = new Map<number, number>();
+      for (let i = 0; i < nPawns; i++) {
+        if (!canDrift[i]) statOcc.add(midPos[i]);
+        else tCount.set(target[i], (tCount.get(target[i]) ?? 0) + 1);
+      }
+      for (let i = 0; i < nPawns; i++) {
+        if (!canDrift[i]) continue;
+        for (let j = i + 1; j < nPawns; j++) {
+          if (canDrift[j] && target[i] === midPos[j] && target[j] === midPos[i]) {
+            canDrift[i] = false;
+            canDrift[j] = false;
+            loopChanged = true;
+          }
+        }
+      }
+      if (loopChanged) continue;
+      for (let i = 0; i < nPawns; i++) {
+        if (!canDrift[i]) continue;
+        if (statOcc.has(target[i]) || (tCount.get(target[i]) ?? 0) > 1) {
+          canDrift[i] = false;
+          loopChanged = true;
+        }
+      }
+    }
+
+    const driftedIds: number[] = [];
+    const finalPawns: PawnState[] = swipePawns.map((p, i) => {
+      if (canDrift[i]) {
+        driftedIds.push(p.id);
+        return { ...p, pos: target[i] };
+      }
+      return p;
+    });
+
+    const netChanged = finalPawns.some((p, i) => p.pos !== pawns[i].pos);
+    const finalSeated: number[] = [];
+    for (let i = 0; i < nPawns; i++) {
+      if (finalPawns[i].pos !== pawns[i].pos && isGoalCellForColor(level, finalPawns[i].pos, finalPawns[i].color)) {
+        finalSeated.push(finalPawns[i].id);
+      }
+    }
+
+    return {
+      changed: netChanged,
+      nextPawns: finalPawns,
+      midPawns: driftedIds.length > 0 ? swipePawns : undefined,
+      driftedIds: driftedIds.length > 0 ? driftedIds : undefined,
+      movedIds,
+      blockedIds,
+      newlySeatedIds: finalSeated,
+      maxSlideCells,
+      solved: isSolved(level, finalPawns),
+    };
+  }
+
+  // Swamp: pads that were vacated and left unoccupied sink into water
+  let sunkPads: number[] | undefined;
+  let nextPads: number[] | undefined;
+  if (hasPads && touchedPadSet) {
+    for (const occPos of occupied) touchedPadSet.delete(occPos);
+    if (touchedPadSet.size > 0) {
+      sunkPads = Array.from(touchedPadSet);
+      nextPads = activePads.filter((p) => !touchedPadSet.has(p));
+    } else {
+      nextPads = activePads;
+    }
+  }
+
   const brokenCracked = brokenSet && brokenSet.size > 0 ? Array.from(brokenSet) : undefined;
   const nextCracked =
     crackedSet && activeCracked.length > 0
@@ -247,15 +359,20 @@ export function stepLevel(
       : undefined;
 
   return {
-    changed: movedIds.length > 0 || (brokenCracked !== undefined && brokenCracked.length > 0),
-    nextPawns,
+    changed:
+      movedIds.length > 0 ||
+      (brokenCracked !== undefined && brokenCracked.length > 0) ||
+      (sunkPads !== undefined && sunkPads.length > 0),
+    nextPawns: swipePawns,
     movedIds,
     blockedIds,
     newlySeatedIds,
     maxSlideCells,
-    solved: isSolved(level, nextPawns),
+    solved: isSolved(level, swipePawns),
     brokenCracked,
     nextCracked,
+    sunkPads,
+    nextPads,
   };
 }
 
@@ -867,15 +984,360 @@ function computeCrackedHint(
 }
 
 /**
+ * Exact solver for Swamp / Ice+Swamp levels with sinking lily pads.
+ * Supports both Classic (admissible A*) and Ice (exact BFS) with 5-bit pawn packing + <=4-bit pad mask.
+ */
+function computePadsHint(
+  level: LevelData,
+  currentPawns: PawnState[],
+  mode: GameMode,
+  intactPads: number[],
+  maxNodes: number
+): Direction | null {
+  const size = level.size;
+  const nCells = size * size;
+  const nPawns = currentPawns.length;
+  const allPads = level.pads ?? [];
+  const kPads = allPads.length;
+  const bits = 5;
+  const cellMask = (1 << bits) - 1;
+  const pawnMask = (1 << (bits * nPawns)) - 1;
+  const shiftP = bits * nPawns;
+
+  const permWalls = new Uint8Array(nCells);
+  for (const w of level.walls) permWalls[w] = 1;
+
+  const padIdxAt = new Int8Array(nCells).fill(-1);
+  for (let i = 0; i < kPads; i++) padIdxAt[allPads[i]] = i;
+
+  const intactSet = new Set(intactPads);
+  let startPmask = 0;
+  for (let i = 0; i < kPads; i++) {
+    if (intactSet.has(allPads[i])) startPmask |= 1 << i;
+  }
+
+  const startArr = currentPawns.map((p) => p.pos);
+  const goalByColor = new Map<number, number>();
+  for (const [col, gpos] of level.goals) goalByColor.set(col, gpos);
+  const goalArr = currentPawns.map((p) => goalByColor.get(p.color) ?? 0);
+
+  let startKey = startPmask << shiftP;
+  let goalPawnsKey = 0;
+  for (let i = 0; i < nPawns; i++) {
+    startKey |= startArr[i] << (bits * i);
+    goalPawnsKey |= goalArr[i] << (bits * i);
+  }
+  if ((startKey & pawnMask) === goalPawnsKey) return null;
+
+  const occ = new Uint8Array(nCells);
+  const order = new Array<number>(nPawns);
+  const uArr = new Array<number>(nPawns);
+  const vArr = new Array<number>(nPawns);
+  const nxt = new Array<number>(nPawns);
+
+  const unpackPos = (key: number, out: number[]): void => {
+    for (let i = 0; i < nPawns; i++) out[i] = (key >>> (bits * i)) & cellMask;
+  };
+
+  const stepPacked = (key: number, arr: number[], dir: Direction): number => {
+    const [dr, dc] = DIR_DELTA[dir];
+    const pmask = key >>> shiftP;
+    sortOrderInPlace(order, arr, size, dr, dc);
+    occ.fill(0);
+    let touchedBits = 0;
+    for (let k = 0; k < nPawns; k++) {
+      const i = order[k];
+      let r = Math.floor(arr[i] / size);
+      let c = arr[i] % size;
+      if (mode === 'ice') {
+        while (true) {
+          const nr = r + dr;
+          const nc = c + dc;
+          if (nr < 0 || nr >= size || nc < 0 || nc >= size) break;
+          const np = nr * size + nc;
+          const pi = padIdxAt[np];
+          const sunk = pi >= 0 && ((pmask >>> pi) & 1) === 0;
+          if (permWalls[np] || sunk || occ[np]) break;
+          const cur = r * size + c;
+          const cpi = padIdxAt[cur];
+          if (cpi >= 0 && ((pmask >>> cpi) & 1) === 1) touchedBits |= 1 << cpi;
+          r = nr;
+          c = nc;
+        }
+      } else {
+        const nr = r + dr;
+        const nc = c + dc;
+        if (nr >= 0 && nr < size && nc >= 0 && nc < size) {
+          const np = nr * size + nc;
+          const pi = padIdxAt[np];
+          const sunk = pi >= 0 && ((pmask >>> pi) & 1) === 0;
+          if (!permWalls[np] && !sunk && !occ[np]) {
+            const cur = r * size + c;
+            const cpi = padIdxAt[cur];
+            if (cpi >= 0 && ((pmask >>> cpi) & 1) === 1) touchedBits |= 1 << cpi;
+            r = nr;
+            c = nc;
+          }
+        }
+      }
+      const fp = r * size + c;
+      occ[fp] = 1;
+      nxt[i] = fp;
+    }
+    for (let j = 0; j < kPads; j++) {
+      if (occ[allPads[j]]) touchedBits &= ~(1 << j);
+    }
+    let res = (pmask & ~touchedBits) << shiftP;
+    for (let i = 0; i < nPawns; i++) res |= nxt[i] << (bits * i);
+    return res;
+  };
+
+  if (mode === 'ice') {
+    const firstDir = new Map<number, Direction>();
+    const visited = new Set<number>([startKey]);
+    const queue: number[] = [startKey];
+    let qh = 0;
+    while (qh < queue.length && visited.size < maxNodes) {
+      const u = queue[qh++];
+      unpackPos(u, uArr);
+      const pFirst = firstDir.get(u);
+      for (const dir of ALL_DIRECTIONS) {
+        const v = stepPacked(u, uArr, dir);
+        if (v === u || visited.has(v)) continue;
+        const fd = pFirst ?? dir;
+        if ((v & pawnMask) === goalPawnsKey) return fd;
+        visited.add(v);
+        firstDir.set(v, fd);
+        queue.push(v);
+      }
+    }
+    return null;
+  }
+
+  const gridDist = getGridDist(level);
+  const heuristic = (arr: number[]): number => {
+    let h = 0;
+    for (let i = 0; i < nPawns; i++) {
+      const d = gridDist[arr[i] * nCells + goalArr[i]];
+      if (d > h) h = d;
+    }
+    return h;
+  };
+
+  const maxF = 48;
+  const buckets: number[][] = Array.from({ length: maxF + 1 }, () => []);
+  const gDist = new Map<number, number>([[startKey, 0]]);
+  const firstDir = new Map<number, Direction>();
+
+  const h0 = heuristic(startArr);
+  if (h0 > maxF) return null;
+  buckets[h0].push(startKey);
+
+  let expanded = 0;
+  for (let f = h0; f <= maxF; f++) {
+    const bucket = buckets[f];
+    for (let bi = 0; bi < bucket.length; bi++) {
+      const u = bucket[bi];
+      const g = gDist.get(u)!;
+      unpackPos(u, uArr);
+      if (g + heuristic(uArr) > f) continue;
+      if ((u & pawnMask) === goalPawnsKey) return firstDir.get(u) ?? null;
+      if (++expanded > maxNodes) return null;
+      for (const dir of ALL_DIRECTIONS) {
+        const v = stepPacked(u, uArr, dir);
+        if (v === u) continue;
+        const ng = g + 1;
+        const prev = gDist.get(v);
+        if (prev === undefined || ng < prev) {
+          unpackPos(v, vArr);
+          const nf = ng + heuristic(vArr);
+          if (nf <= maxF) {
+            gDist.set(v, ng);
+            firstDir.set(v, g === 0 ? dir : firstDir.get(u)!);
+            buckets[nf].push(v);
+          }
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Exact BFS solver for Tide Pool / Ice+Tide Pool levels with directional water currents.
+ * Uses exact BFS (both Classic & Ice) since a current drift can move a dot 2 cells in 1 turn.
+ */
+function computeCurrentsHint(
+  level: LevelData,
+  currentPawns: PawnState[],
+  mode: GameMode,
+  maxNodes: number
+): Direction | null {
+  const size = level.size;
+  const nCells = size * size;
+  const nPawns = currentPawns.length;
+  const bits = 5;
+  const cellMask = (1 << bits) - 1;
+
+  const walls = new Uint8Array(nCells);
+  for (const w of level.walls) walls[w] = 1;
+
+  const currDr = new Int8Array(nCells);
+  const currDc = new Int8Array(nCells);
+  const hasCurr = new Uint8Array(nCells);
+  for (const [cell, cdir] of level.currents ?? []) {
+    hasCurr[cell] = 1;
+    currDr[cell] = DIR_DELTA[cdir][0];
+    currDc[cell] = DIR_DELTA[cdir][1];
+  }
+
+  const startArr = currentPawns.map((p) => p.pos);
+  const goalByColor = new Map<number, number>();
+  for (const [col, gpos] of level.goals) goalByColor.set(col, gpos);
+  const goalArr = currentPawns.map((p) => goalByColor.get(p.color) ?? 0);
+
+  let startKey = 0;
+  let goalKey = 0;
+  for (let i = 0; i < nPawns; i++) {
+    startKey |= startArr[i] << (bits * i);
+    goalKey |= goalArr[i] << (bits * i);
+  }
+  if (startKey === goalKey) return null;
+
+  const occ = new Uint8Array(nCells);
+  const statOcc = new Uint8Array(nCells);
+  const tCount = new Uint8Array(nCells);
+  const order = new Array<number>(nPawns);
+  const uArr = new Array<number>(nPawns);
+  const mid = new Array<number>(nPawns);
+  const target = new Array<number>(nPawns);
+  const canDrift = new Uint8Array(nPawns);
+
+  const unpackPos = (key: number, out: number[]): void => {
+    for (let i = 0; i < nPawns; i++) out[i] = (key >>> (bits * i)) & cellMask;
+  };
+
+  const stepPacked = (arr: number[], dir: Direction): number => {
+    const [dr, dc] = DIR_DELTA[dir];
+    sortOrderInPlace(order, arr, size, dr, dc);
+    occ.fill(0);
+    for (let k = 0; k < nPawns; k++) {
+      const i = order[k];
+      let r = Math.floor(arr[i] / size);
+      let c = arr[i] % size;
+      if (mode === 'ice') {
+        while (true) {
+          const nr = r + dr;
+          const nc = c + dc;
+          if (nr < 0 || nr >= size || nc < 0 || nc >= size) break;
+          const np = nr * size + nc;
+          if (walls[np] || occ[np]) break;
+          r = nr;
+          c = nc;
+        }
+      } else {
+        const nr = r + dr;
+        const nc = c + dc;
+        if (nr >= 0 && nr < size && nc >= 0 && nc < size) {
+          const np = nr * size + nc;
+          if (!walls[np] && !occ[np]) {
+            r = nr;
+            c = nc;
+          }
+        }
+      }
+      const fp = r * size + c;
+      occ[fp] = 1;
+      mid[i] = fp;
+    }
+
+    for (let i = 0; i < nPawns; i++) {
+      const mp = mid[i];
+      if (!hasCurr[mp]) {
+        target[i] = mp;
+        canDrift[i] = 0;
+      } else {
+        const nr = Math.floor(mp / size) + currDr[mp];
+        const nc = (mp % size) + currDc[mp];
+        if (nr < 0 || nr >= size || nc < 0 || nc >= size || walls[nr * size + nc]) {
+          target[i] = mp;
+          canDrift[i] = 0;
+        } else {
+          target[i] = nr * size + nc;
+          canDrift[i] = 1;
+        }
+      }
+    }
+
+    let changed = true;
+    while (changed) {
+      changed = false;
+      statOcc.fill(0);
+      tCount.fill(0);
+      for (let i = 0; i < nPawns; i++) {
+        if (!canDrift[i]) statOcc[mid[i]] = 1;
+        else tCount[target[i]]++;
+      }
+      for (let i = 0; i < nPawns; i++) {
+        if (!canDrift[i]) continue;
+        for (let j = i + 1; j < nPawns; j++) {
+          if (canDrift[j] && target[i] === mid[j] && target[j] === mid[i]) {
+            canDrift[i] = 0;
+            canDrift[j] = 0;
+            changed = true;
+          }
+        }
+      }
+      if (changed) continue;
+      for (let i = 0; i < nPawns; i++) {
+        if (!canDrift[i]) continue;
+        if (statOcc[target[i]] || tCount[target[i]] > 1) {
+          canDrift[i] = 0;
+          changed = true;
+        }
+      }
+    }
+
+    let res = 0;
+    for (let i = 0; i < nPawns; i++) {
+      const fp = canDrift[i] ? target[i] : mid[i];
+      res |= fp << (bits * i);
+    }
+    return res;
+  };
+
+  const firstDir = new Map<number, Direction>();
+  const visited = new Set<number>([startKey]);
+  const queue: number[] = [startKey];
+  let qh = 0;
+  while (qh < queue.length && visited.size < maxNodes) {
+    const u = queue[qh++];
+    unpackPos(u, uArr);
+    const pFirst = firstDir.get(u);
+    for (const dir of ALL_DIRECTIONS) {
+      const v = stepPacked(uArr, dir);
+      if (v === u || visited.has(v)) continue;
+      const fd = pFirst ?? dir;
+      if (v === goalKey) return fd;
+      visited.add(v);
+      firstDir.set(v, fd);
+      queue.push(v);
+    }
+  }
+  return null;
+}
+
+/**
  * Fast exact solver from ANY live board state so the Hint button always gives
- * a genuinely optimal next move across all 6 biomes and crossovers.
+ * a genuinely optimal next move across all 8 biomes and crossovers.
  */
 export function computeOptimalHint(
   level: LevelData,
   currentPawns: PawnState[],
   mode: GameMode = 'classic',
   maxNodes = 80000,
-  intactCracked?: number[]
+  intactCracked?: number[],
+  intactPads?: number[]
 ): Direction | null {
   if (isSolved(level, currentPawns)) return null;
   if (level.links && level.links.length > 0) {
@@ -886,6 +1348,13 @@ export function computeOptimalHint(
     if (remaining.length > 0) {
       return computeCrackedHint(level, currentPawns, mode, remaining, maxNodes);
     }
+  }
+  if (level.pads && level.pads.length > 0) {
+    const remaining = intactPads ?? level.pads;
+    return computePadsHint(level, currentPawns, mode, remaining, maxNodes);
+  }
+  if (level.currents && level.currents.length > 0) {
+    return computeCurrentsHint(level, currentPawns, mode, maxNodes);
   }
   if (mode === 'ice') {
     return computeIceHint(level, currentPawns, maxNodes);

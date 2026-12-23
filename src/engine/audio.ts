@@ -1,14 +1,16 @@
 import type { Biome } from './types';
 
 /**
- * Pure Web Audio synthesizer with six distinct biome instrument ensembles
+ * Pure Web Audio synthesizer with eight distinct biome instrument ensembles
  * plus consonant cross-biome duets (zero external audio files):
- * - caves:  Warm marimba (A natural minor)
- * - ice:    Piano + xylophone (C major pentatonic)
- * - forest: Breathy flute + warm bowed violin (G major pentatonic)
- * - temple: Temple drums + formant-filtered cathedral choir (E minor / Phrygian)
- * - desert: Plucked oud/harp + warm hand drum (D Dorian)
- * - space:  Glass bell / celesta + ethereal space pad (C Lydian)
+ * - caves:    Warm marimba (A natural minor)
+ * - ice:      Piano + xylophone (C major pentatonic)
+ * - forest:   Breathy flute + warm bowed violin (G major pentatonic)
+ * - temple:   Temple drums + formant-filtered cathedral choir (E minor / Phrygian)
+ * - desert:   Plucked oud/harp + warm hand drum (D Dorian)
+ * - space:    Glass bell / celesta + ethereal space pad (C Lydian)
+ * - swamp:    Hollow wooden percussion + warm bassoon/raindrop pluck (E Dorian)
+ * - tidepool: Tropical steel pan / kalimba + airy ocean shimmer (F major pentatonic)
  */
 class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -22,6 +24,8 @@ class SoundEngine {
   private readonly templeDrumHz = [130.81, 146.83, 164.81, 174.61, 196.0, 164.81, 146.83, 123.47];
   private readonly desertHz = [293.66, 329.63, 349.23, 392.0, 440.0, 493.88, 523.25, 587.33]; // D Dorian
   private readonly spaceHz = [523.25, 587.33, 659.25, 739.99, 783.99, 880.0, 987.77, 1046.5]; // C Lydian
+  private readonly swampHz = [246.94, 293.66, 329.63, 369.99, 392.0, 440.0, 493.88, 587.33]; // E Dorian
+  private readonly tideHz = [349.23, 392.0, 440.0, 523.25, 587.33, 698.46, 783.99, 880.0]; // F maj pent
 
   setMuted(muted: boolean): void {
     this.muted = muted;
@@ -308,6 +312,20 @@ class SoundEngine {
     }
   }
 
+  /** Swamp: Hollow wooden kalimba / frog knock + warm reedy bassoon body */
+  private playSwampWood(hz: number, startOffset: number, duration = 0.22, vol = 1): void {
+    this.tone(hz, startOffset, duration, 0.085 * vol, 'triangle', 0.005);
+    this.tone(hz * 2.5, startOffset, 0.045, 0.024 * vol, 'sine', 0.003);
+    this.noiseBurst(startOffset, 0.018, Math.min(1800, hz * 3.2), 3.2, 0.02 * vol);
+  }
+
+  /** Tide Pool: Bright tropical steel pan / kalimba chime with warm harmonic bloom */
+  private playSteelPan(hz: number, startOffset: number, duration = 0.3, vol = 1): void {
+    this.tone(hz, startOffset, duration, 0.08 * vol, 'sine', 0.004);
+    this.tone(hz * 2, startOffset, duration * 0.72, 0.03 * vol, 'sine', 0.005);
+    this.tone(hz * 3.01, startOffset, duration * 0.25, 0.014 * vol, 'triangle', 0.003);
+  }
+
   private normalizeBiomes(biomes: Biome | Biome[]): Biome[] {
     return Array.isArray(biomes) ? (biomes.length > 0 ? biomes : ['caves']) : [biomes];
   }
@@ -319,8 +337,25 @@ class SoundEngine {
     const hasTemple = list.includes('temple');
     const hasDesert = list.includes('desert');
     const hasSpace = list.includes('space');
+    const hasSwamp = list.includes('swamp');
+    const hasTide = list.includes('tidepool');
 
     // Cross-biome duets
+    if (hasIce && hasSwamp) {
+      const hz = this.swampHz[moveIndex % this.swampHz.length];
+      this.playSwampWood(hz, 0, 0.22, 0.85);
+      this.tone(hz * 4, 0, 0.05, 0.018, 'sine', 0.003);
+      if (newlySeated) this.playIceNote(hz * 2, 0.025, 0.28, 0.65);
+      return;
+    }
+
+    if (hasIce && hasTide) {
+      const hz = this.tideHz[moveIndex % this.tideHz.length];
+      this.playSteelPan(hz, 0, 0.28, 0.85);
+      this.playIceNote(hz * 2, 0.01, 0.2, 0.45);
+      if (newlySeated) this.playSteelPan(hz * 1.5, 0.03, 0.34, 0.75);
+      return;
+    }
     if (hasIce && hasForest) {
       const hz = this.iceHz[moveIndex % this.iceHz.length];
       this.tone(hz * 3, 0, 0.05, 0.02, 'sine', 0.003);
@@ -420,6 +455,24 @@ class SoundEngine {
       return;
     }
 
+    if (hasSwamp) {
+      const hz = this.swampHz[moveIndex % this.swampHz.length];
+      this.playSwampWood(hz, 0, 0.22, 1.0);
+      if (newlySeated) {
+        this.playSwampWood(hz * 1.5, 0.03, 0.26, 0.75);
+      }
+      return;
+    }
+
+    if (hasTide) {
+      const hz = this.tideHz[moveIndex % this.tideHz.length];
+      this.playSteelPan(hz, 0, 0.3, 1.0);
+      if (newlySeated) {
+        this.playSteelPan(hz * 1.5, 0.03, 0.35, 0.75);
+      }
+      return;
+    }
+
     // Caves: warm A-minor marimba
     const hz = this.cavesHz[moveIndex % this.cavesHz.length];
     this.tone(hz, 0, 0.16, 0.09, 'sine');
@@ -436,6 +489,33 @@ class SoundEngine {
     this.noiseBurst(0.025, 0.11, 3200, 1.8, 0.045, 'highpass');
   }
 
+  /** Swamp: Gentle liquid water-drop plop when a lily pad sinks */
+  playSink(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(210, now + 0.09);
+    osc.frequency.exponentialRampToValueAtTime(440, now + 0.15);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.09, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.17);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.19);
+    this.noiseBurst(0.01, 0.06, 1100, 2.5, 0.025, 'bandpass');
+  }
+
+  /** Tide Pool: Soft rippling water drift shimmer */
+  playDrift(): void {
+    this.noiseBurst(0, 0.12, 1600, 2.2, 0.024, 'bandpass');
+    this.playSteelPan(698.46, 0.015, 0.18, 0.52);
+  }
+
   playBlocked(biomes: Biome | Biome[] = 'caves'): void {
     const list = this.normalizeBiomes(biomes);
     if (list.includes('temple')) {
@@ -446,6 +526,10 @@ class SoundEngine {
       this.tone(196, 0, 0.09, 0.055, 'triangle');
     } else if (list.includes('space')) {
       this.tone(185, 0, 0.1, 0.05, 'sine');
+    } else if (list.includes('swamp')) {
+      this.playSwampWood(164.81, 0, 0.1, 0.6);
+    } else if (list.includes('tidepool')) {
+      this.tone(220, 0, 0.09, 0.055, 'sine');
     } else {
       this.tone(145, 0, 0.09, 0.07, 'triangle');
     }
@@ -461,6 +545,10 @@ class SoundEngine {
       this.playOudPluck(293.66, 0, 0.15, 0.6);
     } else if (list.includes('space')) {
       this.playSpaceBell(392, 0, 0.16, 0.55);
+    } else if (list.includes('swamp')) {
+      this.playSwampWood(293.66, 0, 0.13, 0.6);
+    } else if (list.includes('tidepool')) {
+      this.playSteelPan(392, 0, 0.15, 0.55);
     } else {
       this.tone(329.63, 0, 0.1, 0.055, 'sine');
     }
@@ -473,6 +561,26 @@ class SoundEngine {
     const hasTemple = list.includes('temple');
     const hasDesert = list.includes('desert');
     const hasSpace = list.includes('space');
+    const hasSwamp = list.includes('swamp');
+    const hasTide = list.includes('tidepool');
+
+    if (hasIce && hasSwamp) {
+      const notes = isPerfect ? [329.63, 392.0, 493.88, 659.25, 783.99] : [329.63, 392.0, 493.88, 659.25];
+      notes.forEach((hz, i) => {
+        this.playSwampWood(hz, i * 0.07, 0.36, 0.85);
+        this.playIceNote(hz * 2, i * 0.07 + 0.02, 0.34, 0.55);
+      });
+      return;
+    }
+
+    if (hasIce && hasTide) {
+      const notes = isPerfect ? [349.23, 440.0, 523.25, 698.46, 880.0] : [349.23, 440.0, 523.25, 698.46];
+      notes.forEach((hz, i) => {
+        this.playSteelPan(hz, i * 0.068, 0.44, 0.85);
+        this.playIceNote(hz * 2, i * 0.068 + 0.02, 0.32, 0.5);
+      });
+      return;
+    }
 
     if (hasIce && hasForest) {
       this.playViolinNote(523.25, 0.02, 0.9, 0.85);
@@ -564,6 +672,19 @@ class SoundEngine {
       if (isPerfect) this.playSpacePad(493.88, 0.1, 1.15, 0.85);
       const bells = isPerfect ? [523.25, 659.25, 739.99, 987.77, 1046.5] : [523.25, 659.25, 783.99, 1046.5];
       bells.forEach((hz, i) => this.playSpaceBell(hz, i * 0.08, 0.52, 0.95));
+      return;
+    }
+
+    if (hasSwamp) {
+      const notes = isPerfect ? [246.94, 329.63, 392.0, 493.88, 659.25] : [246.94, 329.63, 392.0, 493.88];
+      notes.forEach((hz, i) => this.playSwampWood(hz, i * 0.075, 0.4, isPerfect ? 1.05 : 0.92));
+      return;
+    }
+
+    if (hasTide) {
+      const notes = isPerfect ? [349.23, 440.0, 523.25, 698.46, 880.0] : [349.23, 440.0, 523.25, 698.46];
+      notes.forEach((hz, i) => this.playSteelPan(hz, i * 0.07, 0.48, isPerfect ? 1.05 : 0.92));
+      this.noiseBurst(0.02, 0.18, 1500, 2.0, 0.018, 'bandpass');
       return;
     }
 

@@ -33,6 +33,7 @@ export class BoardView {
   private hintOverlay: HTMLDivElement;
   private pawnEls = new Map<number, HTMLDivElement>();
   private crackedEls = new Map<number, HTMLDivElement>();
+  private padEls = new Map<number, HTMLDivElement>();
   private linkRefs: LinkBarRef[] = [];
   private level: LevelData | null = null;
   private mode: GameMode = 'classic';
@@ -65,7 +66,8 @@ export class BoardView {
     pawns: PawnState[],
     mode: GameMode = 'classic',
     biomes: Biome | Biome[] = mode === 'ice' ? 'ice' : 'caves',
-    intactCracked?: number[]
+    intactCracked?: number[],
+    intactPads?: number[]
   ): void {
     this.level = level;
     this.mode = mode;
@@ -84,13 +86,19 @@ export class BoardView {
     this.root.classList.toggle('biome-temple', primaryBiome === 'temple');
     this.root.classList.toggle('biome-desert', primaryBiome === 'desert');
     this.root.classList.toggle('biome-space', primaryBiome === 'space');
+    this.root.classList.toggle('biome-swamp', primaryBiome === 'swamp');
+    this.root.classList.toggle('biome-tidepool', primaryBiome === 'tidepool');
     this.root.classList.toggle('grid-large', size >= 7);
 
     this.gridEl.innerHTML = '';
     this.crackedEls.clear();
+    this.padEls.clear();
     const wallSet = new Set(level.walls);
     const allCrackedSet = new Set(level.cracked ?? []);
     const intactSet = new Set(intactCracked ?? level.cracked ?? []);
+    const allPadsSet = new Set(level.pads ?? []);
+    const intactPadSet = new Set(intactPads ?? level.pads ?? []);
+    const currentByPos = new Map<number, Direction>(level.currents ?? []);
     const goalColorByPos = new Map<number, number>();
     for (const [col, pos] of level.goals) {
       goalColorByPos.set(pos, col);
@@ -140,6 +148,42 @@ export class BoardView {
         `;
         cell.appendChild(crackedEl);
         this.crackedEls.set(pos, crackedEl);
+      }
+
+      if (allPadsSet.has(pos)) {
+        const padEl = document.createElement('div');
+        padEl.className = 'pad-tile';
+        if (!intactPadSet.has(pos)) padEl.classList.add('is-sunk');
+        padEl.innerHTML = `
+          <div class="pad-water" aria-hidden="true">
+            <svg viewBox="0 0 40 40" class="pad-water-svg">
+              <path d="M5 14 Q11 10 17 14 T29 14 T35 14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" />
+              <path d="M5 26 Q11 22 17 26 T29 26 T35 26" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" />
+            </svg>
+          </div>
+          <div class="pad-leaf" aria-hidden="true">
+            <svg viewBox="0 0 40 40" class="pad-leaf-svg">
+              <path d="M20 20 L35 12 A17 17 0 1 0 35 28 Z" class="pad-leaf-fill" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" />
+              <path d="M20 20 L7 14 M20 20 L8 27 M20 20 L19 5 M20 20 L19 35" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity="0.5" />
+            </svg>
+          </div>
+        `;
+        cell.appendChild(padEl);
+        this.padEls.set(pos, padEl);
+      }
+
+      const currDir = currentByPos.get(pos);
+      if (currDir) {
+        cell.classList.add('cell-current');
+        const angle = HINT_ANGLE[currDir];
+        const currEl = document.createElement('div');
+        currEl.className = 'current-tile';
+        currEl.innerHTML = `
+          <svg viewBox="0 0 40 40" class="current-svg" style="transform: rotate(${angle}deg)" aria-hidden="true">
+            <path d="M11 11 L20 20 L11 29 M21 11 L30 20 L21 29" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        `;
+        cell.appendChild(currEl);
       }
 
       this.gridEl.appendChild(cell);
@@ -283,6 +327,26 @@ export class BoardView {
             { transform: 'scale(1)', opacity: 1 },
             { transform: 'scale(1.1)', opacity: 0.9, offset: 0.3 },
             { transform: 'scale(0.65)', opacity: 0 },
+          ],
+          { duration: 200, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+        );
+      }
+    }
+  }
+
+  updatePads(intactPads: number[], justSunk: number[] = []): void {
+    if (this.padEls.size === 0) return;
+    const intactSet = new Set(intactPads);
+    const sunkSet = new Set(justSunk);
+    for (const [pos, el] of this.padEls.entries()) {
+      const sunk = !intactSet.has(pos);
+      el.classList.toggle('is-sunk', sunk);
+      if (sunkSet.has(pos)) {
+        const leaf = el.querySelector<HTMLElement>('.pad-leaf');
+        leaf?.animate(
+          [
+            { transform: 'scale(1)', opacity: 1 },
+            { transform: 'scale(0.6)', opacity: 0 },
           ],
           { duration: 200, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
         );

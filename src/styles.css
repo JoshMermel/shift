@@ -26,6 +26,8 @@
   --board-temple-border: #3b2b1d;
   --board-desert-border: #473222;
   --board-space-border: #1d2440;
+  --board-swamp-border: #162619;
+  --board-tidepool-border: #102a30;
   --backdrop: rgba(24, 24, 27, 0.5);
 }
 
@@ -57,6 +59,8 @@
   --board-temple-border: #664c35;
   --board-desert-border: #735238;
   --board-space-border: #3c4875;
+  --board-swamp-border: #35543c;
+  --board-tidepool-border: #2b606b;
   --backdrop: rgba(0, 0, 0, 0.68);
 }
 
@@ -380,6 +384,18 @@ h1 {
   border-color: var(--board-space-border);
 }
 
+/* Swamp board: flat deep marsh moss */
+.board-shell.biome-swamp {
+  background: #203224;
+  border-color: var(--board-swamp-border);
+}
+
+/* Tide Pool board: flat deep ocean teal */
+.board-shell.biome-tidepool {
+  background: #183b42;
+  border-color: var(--board-tidepool-border);
+}
+
 .board-shell.grid-large {
   --gap: 3px;
   padding: 5px;
@@ -430,6 +446,14 @@ h1 {
   background: #0b0e1a;
 }
 
+.board-shell.biome-swamp .cell-empty {
+  background: #111d14;
+}
+
+.board-shell.biome-tidepool .cell-empty {
+  background: #0c2026;
+}
+
 /* 2. Wall block: solid bright flat stone — unmistakable against dark empty cells */
 .cell-wall {
   background: #d4d2cb;
@@ -453,6 +477,14 @@ h1 {
 
 .board-shell.biome-space .cell-wall {
   background: #cfd4e6;
+}
+
+.board-shell.biome-swamp .cell-wall {
+  background: #c5ccb8;
+}
+
+.board-shell.biome-tidepool .cell-wall {
+  background: #c8dcd9;
 }
 
 /* One-use Crumbling Bricks (Temple & Ice+Temple): flat staggered masonry bricks with crisp mortar + hairline crack */
@@ -502,6 +534,100 @@ h1 {
 
 .board-shell.biome-ice .brick-crack {
   stroke: #0c2638;
+}
+
+/* Swamp Sinking Lily Pads: intact muted sage leaf (walkable) -> sunk solid teal water barrier (impassable) */
+.pad-tile {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+}
+
+.pad-water {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: #4fa8b8;
+  border: 2px solid #1b5e6b;
+  color: #154c57;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  transform: scale(0.92);
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.board-shell.biome-ice .pad-water {
+  background: #53a4c7;
+  border-color: #154661;
+  color: #10374d;
+}
+
+.pad-tile.is-sunk .pad-water {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.pad-water-svg {
+  width: 82%;
+  height: 82%;
+}
+
+.pad-leaf {
+  position: relative;
+  width: 92%;
+  height: 92%;
+  color: #1f3b1a;
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+
+.pad-leaf-fill {
+  fill: #69a353;
+}
+
+.board-shell.biome-ice .pad-leaf {
+  color: #153c38;
+}
+
+.board-shell.biome-ice .pad-leaf-fill {
+  fill: #63ad9b;
+}
+
+.pad-tile.is-sunk .pad-leaf {
+  opacity: 0;
+  transform: scale(0.55);
+}
+
+/* Tide Pool Water Currents: crisp flat directional double-chevron floor tile */
+.cell-current {
+  background: #133640;
+}
+
+.board-shell.biome-ice .cell-current {
+  background: #1a3a52;
+}
+
+.current-tile {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  color: #5eead4;
+  opacity: 0.78;
+}
+
+.board-shell.biome-ice .current-tile {
+  color: #7dd3fc;
+}
+
+.current-svg {
+  width: 68%;
+  height: 68%;
 }
 
 .cell-wall.wall-join-t { border-top-left-radius: 1px; border-top-right-radius: 1px; }
@@ -1134,12 +1260,14 @@ h1 {
   border: 1px solid rgba(0, 0, 0, 0.25);
 }
 
-.bp-swatch-caves  { background: #52525b; }
-.bp-swatch-ice    { background: #38bdf8; }
-.bp-swatch-forest { background: #22c55e; }
-.bp-swatch-temple { background: #c87d4e; }
-.bp-swatch-desert { background: #eab308; }
-.bp-swatch-space  { background: #818cf8; }
+.bp-swatch-caves    { background: #52525b; }
+.bp-swatch-ice      { background: #38bdf8; }
+.bp-swatch-forest   { background: #22c55e; }
+.bp-swatch-temple   { background: #c87d4e; }
+.bp-swatch-desert   { background: #eab308; }
+.bp-swatch-space    { background: #818cf8; }
+.bp-swatch-swamp    { background: #5f944b; }
+.bp-swatch-tidepool { background: #14b8a6; }
 
 .bp-section-label {
   font-size: 0.72rem;

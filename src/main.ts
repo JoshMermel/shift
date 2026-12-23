@@ -3,7 +3,9 @@ import rawDesertCampaign from './data/desert_books.json';
 import rawForestCampaign from './data/forest_books.json';
 import rawIceCampaign from './data/ice_books.json';
 import rawSpaceCampaign from './data/space_books.json';
+import rawSwampCampaign from './data/swamp_books.json';
 import rawTempleCampaign from './data/temple_books.json';
+import rawTidePoolCampaign from './data/tidepool_books.json';
 import { sound } from './engine/audio';
 import { computeOptimalHint, createInitialPawns, isSolved, stepLevel } from './engine/game';
 import { generateCustomLevel, maxTotalPawnsForSize, normalizeCustomParams } from './engine/generator';
@@ -47,6 +49,8 @@ const forestBooks: BookData[] = (rawForestCampaign as unknown as CampaignData).b
 const templeBooks: BookData[] = (rawTempleCampaign as unknown as CampaignData).books;
 const desertBooks: BookData[] = (rawDesertCampaign as unknown as CampaignData).books;
 const spaceBooks: BookData[] = (rawSpaceCampaign as unknown as CampaignData).books;
+const swampBooks: BookData[] = (rawSwampCampaign as unknown as CampaignData).books;
+const tidePoolBooks: BookData[] = (rawTidePoolCampaign as unknown as CampaignData).books;
 const allBooks: BookData[] = [
   ...cavesBooks,
   ...iceBooks,
@@ -54,6 +58,8 @@ const allBooks: BookData[] = [
   ...templeBooks,
   ...desertBooks,
   ...spaceBooks,
+  ...swampBooks,
+  ...tidePoolBooks,
 ];
 
 interface BiomeMeta {
@@ -100,6 +106,18 @@ const BIOMES: readonly BiomeMeta[] = [
     blurb: 'Wide 6×6–7×7 grids with 2 dots',
     rule: 'Two dots across wide open grids — plan around drift and walls.',
   },
+  {
+    id: 'swamp',
+    name: 'Swamp',
+    blurb: 'Sinking Lily Pads & Frozen Marsh',
+    rule: 'Lily pads sink into impassable water once left unoccupied.',
+  },
+  {
+    id: 'tidepool',
+    name: 'Tide Pool',
+    blurb: 'Water Currents & Riptide',
+    rule: 'After each move, dots resting on a current drift 1 cell along its arrow.',
+  },
 ];
 
 function modeToDefaultBiome(mode: GameMode): Biome {
@@ -137,6 +155,7 @@ type ActiveModal = null | 'settings' | 'books' | 'browse' | 'custom';
 interface HistorySnapshot {
   pawns: PawnState[];
   cracked: number[];
+  pads: number[];
 }
 
 interface KeyBindingsDisplay {
@@ -177,6 +196,7 @@ class ShiftApp {
   private boardView: BoardView | null = null;
   private hintBusy = false;
   private winTimer: number | null = null;
+  private driftTimer: number | null = null;
 
   // Custom generator state
   private customParams: CustomGenParams = {
@@ -348,6 +368,8 @@ class ShiftApp {
       '#/volcano': 'temple',
       '#/desert': 'desert',
       '#/space': 'space',
+      '#/swamp': 'swamp',
+      '#/tidepool': 'tidepool',
     };
     if (hash === '#/custom') {
       this.openModal('custom');
@@ -481,6 +503,7 @@ class ShiftApp {
     return {
       pawns: createInitialPawns(level),
       cracked: level.cracked ? level.cracked.slice() : [],
+      pads: level.pads ? level.pads.slice() : [],
     };
   }
 
@@ -529,6 +552,13 @@ class ShiftApp {
     }
   }
 
+  private clearDriftTimer(): void {
+    if (this.driftTimer !== null) {
+      window.clearTimeout(this.driftTimer);
+      this.driftTimer = null;
+    }
+  }
+
   private cancelPendingGeneration(): void {
     this.genRequestId++;
     this.customGenerating = false;
@@ -536,6 +566,7 @@ class ShiftApp {
 
   private startLevel(bookId: number, levelId: number, historyMode: 'push' | 'replace' | 'none' = 'replace'): void {
     this.clearWinTimer();
+    this.clearDriftTimer();
     this.activeModal = null;
     this.pickerBiome = null;
     this.browseNote = null;
@@ -556,6 +587,7 @@ class ShiftApp {
 
   private startCustomPuzzle(result: CustomGenResult, historyMode: 'push' | 'replace' = 'replace'): void {
     this.clearWinTimer();
+    this.clearDriftTimer();
     this.activeModal = null;
     this.pickerBiome = null;
     this.customPuzzle = result;
@@ -661,7 +693,11 @@ class ShiftApp {
     return this.history[this.historyIndex].cracked;
   }
 
-  private completeSolve(level: LevelData, mode: GameMode, biomes: Biome[]): void {
+  private currentPads(): number[] {
+    return this.history[this.historyIndex].pads;
+  }
+
+  private completeSolve(level: LevelData, mode: GameMode, biomes: Biome[], extraDelayMs = 0): void {
     const moves = this.historyIndex;
     const tier = evaluateTier(moves, level.opt);
     let isNewBest = false;
@@ -695,7 +731,7 @@ class ShiftApp {
     haptics.win(tier === 'trophies');
     this.updatePlayHud();
     this.clearWinTimer();
-    const overlayDelay = mode === 'ice' ? 280 : 240;
+    const overlayDelay = (mode === 'ice' ? 280 : 240) + extraDelayMs;
     this.winTimer = window.setTimeout(() => {
       this.winTimer = null;
       this.showWinOverlay();
@@ -706,9 +742,11 @@ class ShiftApp {
     if (this.solvedThisRun || this.anyModalOpen()) return;
     const ctx = this.activePlayContext();
     if (!ctx) return;
+    this.clearDriftTimer();
     const pawns = this.currentPawns();
     const cracked = this.currentCracked();
-    const outcome = stepLevel(ctx.level, pawns, dir, ctx.mode, cracked);
+    const pads = this.currentPads();
+    const outcome = stepLevel(ctx.level, pawns, dir, ctx.mode, cracked, pads);
     this.boardView?.clearHint();
 
     if (!outcome.changed) {
@@ -719,26 +757,59 @@ class ShiftApp {
     }
 
     const nextCracked = outcome.nextCracked ?? cracked;
+    const nextPads = outcome.nextPads ?? pads;
     this.history = this.history.slice(0, this.historyIndex + 1);
-    this.history.push({ pawns: outcome.nextPawns, cracked: nextCracked });
+    this.history.push({ pawns: outcome.nextPawns, cracked: nextCracked, pads: nextPads });
     this.historyIndex++;
+
+    // Tide Pool: two-beat swipe -> water current drift animation
+    if (outcome.midPawns && outcome.driftedIds && outcome.driftedIds.length > 0) {
+      const moveIdx = this.historyIndex - 1;
+      this.boardView?.updatePawns(outcome.midPawns, outcome.blockedIds, dir, outcome.maxSlideCells);
+      sound.playMove(moveIdx, false, ctx.biomes);
+      const beatMs = ctx.mode === 'ice' ? Math.min(200, 105 + outcome.maxSlideCells * 22) : 135;
+      this.driftTimer = window.setTimeout(() => {
+        this.driftTimer = null;
+        this.boardView?.updatePawns(outcome.nextPawns, [], null, 1);
+        if (!outcome.solved) {
+          sound.playDrift();
+          if (outcome.newlySeatedIds.length > 0) haptics.seated();
+        }
+      }, beatMs);
+
+      if (outcome.solved) {
+        this.completeSolve(ctx.level, ctx.mode, ctx.biomes, beatMs);
+      } else {
+        this.updatePlayHud();
+      }
+      return;
+    }
 
     this.boardView?.updatePawns(outcome.nextPawns, outcome.blockedIds, dir, outcome.maxSlideCells);
     if (outcome.brokenCracked && outcome.brokenCracked.length > 0) {
       this.boardView?.updateCracked(nextCracked, outcome.brokenCracked);
     }
+    if (outcome.sunkPads && outcome.sunkPads.length > 0) {
+      this.boardView?.updatePads(nextPads, outcome.sunkPads);
+    }
 
     if (outcome.solved) {
       if (outcome.brokenCracked && outcome.brokenCracked.length > 0) {
         sound.playShatter();
+      } else if (outcome.sunkPads && outcome.sunkPads.length > 0) {
+        sound.playSink();
       }
       this.completeSolve(ctx.level, ctx.mode, ctx.biomes);
     } else {
       const newlySeated = outcome.newlySeatedIds.length > 0;
       const shattered = Boolean(outcome.brokenCracked && outcome.brokenCracked.length > 0);
+      const sunk = Boolean(outcome.sunkPads && outcome.sunkPads.length > 0);
       if (shattered) {
         sound.playShatter();
         haptics.shatter();
+      } else if (sunk) {
+        sound.playSink();
+        haptics.seated();
       } else {
         sound.playMove(this.historyIndex - 1, newlySeated, ctx.biomes);
         if (newlySeated) haptics.seated();
@@ -751,6 +822,7 @@ class ShiftApp {
     if (this.historyIndex === 0) return;
     const ctx = this.activePlayContext();
     this.clearWinTimer();
+    this.clearDriftTimer();
     if (this.solvedThisRun) {
       this.solvedThisRun = false;
       this.hideWinOverlay();
@@ -760,6 +832,7 @@ class ShiftApp {
     this.boardView?.clearHint();
     this.boardView?.updatePawns(this.currentPawns(), [], null);
     this.boardView?.updateCracked(this.currentCracked());
+    this.boardView?.updatePads(this.currentPads());
     this.updatePlayHud();
   }
 
@@ -767,17 +840,23 @@ class ShiftApp {
     if (this.historyIndex >= this.history.length - 1 || this.solvedThisRun) return;
     const ctx = this.activePlayContext();
     if (!ctx) return;
+    this.clearDriftTimer();
     const prevCracked = this.currentCracked();
+    const prevPads = this.currentPads();
     this.historyIndex++;
     const nextCracked = this.currentCracked();
+    const nextPads = this.currentPads();
     const broken = prevCracked.filter((c) => !nextCracked.includes(c));
+    const sunk = prevPads.filter((p) => !nextPads.includes(p));
     this.boardView?.clearHint();
     this.boardView?.updatePawns(this.currentPawns(), [], null);
     this.boardView?.updateCracked(nextCracked, broken);
+    this.boardView?.updatePads(nextPads, sunk);
     if (isSolved(ctx.level, this.currentPawns())) {
       this.completeSolve(ctx.level, ctx.mode, ctx.biomes);
     } else {
       if (broken.length > 0) sound.playShatter();
+      else if (sunk.length > 0) sound.playSink();
       else sound.playMove(this.historyIndex - 1, false, ctx.biomes);
       this.updatePlayHud();
     }
@@ -787,6 +866,7 @@ class ShiftApp {
     const ctx = this.activePlayContext();
     if (!ctx) return;
     this.clearWinTimer();
+    this.clearDriftTimer();
     this.history = [this.initialSnapshot(ctx.level)];
     this.historyIndex = 0;
     this.solvedThisRun = false;
@@ -795,6 +875,7 @@ class ShiftApp {
     this.boardView?.clearHint();
     this.boardView?.updatePawns(this.currentPawns(), [], null);
     this.boardView?.updateCracked(this.currentCracked());
+    this.boardView?.updatePads(this.currentPads());
     this.updatePlayHud();
   }
 
@@ -807,7 +888,14 @@ class ShiftApp {
     if (this.historyIndex === 0 && ctx.level.solution.length > 0) {
       dir = ctx.level.solution[0] as Direction;
     } else {
-      dir = computeOptimalHint(ctx.level, this.currentPawns(), ctx.mode, 80000, this.currentCracked());
+      dir = computeOptimalHint(
+        ctx.level,
+        this.currentPawns(),
+        ctx.mode,
+        80000,
+        this.currentCracked(),
+        this.currentPads()
+      );
     }
     this.hintBusy = false;
     if (dir) {
@@ -1702,6 +1790,7 @@ class ShiftApp {
 
   private render(): void {
     this.clearWinTimer();
+    this.clearDriftTimer();
     this.boardView?.destroy();
     const ctx = this.activePlayContext();
     if (!ctx) return;
@@ -1738,12 +1827,18 @@ class ShiftApp {
       const hasNeutral = level.pawns.some((p) => p[0] < 0);
       const hasLinks = Boolean(level.links && level.links.length > 0);
       const hasCracked = Boolean(level.cracked && level.cracked.length > 0);
+      const hasPads = Boolean(level.pads && level.pads.length > 0);
+      const hasCurrents = Boolean(level.currents && level.currents.length > 0);
       if (hasNeutral) {
         ruleNote = book.mode === 'ice' ? 'Dots slide · ○ has no goal' : '○ has no goal';
       } else if (hasLinks) {
         ruleNote = book.mode === 'ice' ? 'Dots slide · frozen pair moves as one' : 'Linked dots move as one';
       } else if (hasCracked) {
         ruleNote = book.mode === 'ice' ? 'Dots slide · bricks break on impact' : 'Crumbling bricks break on impact';
+      } else if (hasPads) {
+        ruleNote = book.mode === 'ice' ? 'Dots slide · pads sink when left' : 'Lily pads sink when left';
+      } else if (hasCurrents) {
+        ruleNote = book.mode === 'ice' ? 'Dots slide · currents drift 1 cell' : 'Currents drift resting dots 1 cell';
       } else if (book.mode === 'ice') {
         ruleNote = 'Dots slide to walls';
       }
@@ -1818,7 +1913,14 @@ class ShiftApp {
     const mount = this.root.querySelector<HTMLElement>('[data-board-mount]')!;
     this.boardView = new BoardView();
     this.boardView.setColorBlind(this.settings.colorBlind);
-    this.boardView.mountLevel(ctx.level, this.currentPawns(), ctx.mode, ctx.biomes, this.currentCracked());
+    this.boardView.mountLevel(
+      ctx.level,
+      this.currentPawns(),
+      ctx.mode,
+      ctx.biomes,
+      this.currentCracked(),
+      this.currentPads()
+    );
     mount.appendChild(this.boardView.root);
 
     // Nav bindings

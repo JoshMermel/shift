@@ -1,6 +1,6 @@
 export type Direction = 'U' | 'D' | 'L' | 'R';
 export type GameMode = 'classic' | 'ice';
-export type Biome = 'caves' | 'ice' | 'forest' | 'temple' | 'desert' | 'space';
+export type Biome = 'caves' | 'ice' | 'forest' | 'temple' | 'desert' | 'space' | 'swamp' | 'tidepool';
 
 export interface LevelData {
   id: number;
@@ -8,8 +8,12 @@ export interface LevelData {
   opt: number;
   solution: string;
   walls: number[];
-  /** Optional one-use cracked obsidian blocks (stop a dot once, then shatter into open floor) */
+  /** Optional one-use crumbling brick blocks (stop a dot once, then shatter into open floor) */
   cracked?: number[];
+  /** Optional sinking lily pads (walkable floor that sinks into impassable water once left unoccupied) */
+  pads?: number[];
+  /** Optional water current tiles [cellIndex, dir] that drift any resting dot 1 cell after each move */
+  currents?: [number, Direction][];
   /** Each entry is [colorIndex, cellIndex]; colorIndex -1 = neutral dot */
   pawns: [number, number][];
   /** Each entry is [colorIndex, cellIndex] */
@@ -50,10 +54,18 @@ export interface StepOutcome {
   newlySeatedIds: number[];
   maxSlideCells: number;
   solved: boolean;
-  /** Cracked obsidian cells shattered during this move */
+  /** Cracked brick cells shattered during this move */
   brokenCracked?: number[];
-  /** Remaining intact cracked obsidian cells after this move */
+  /** Remaining intact cracked brick cells after this move */
   nextCracked?: number[];
+  /** Lily pad cells that sank into water during this move */
+  sunkPads?: number[];
+  /** Remaining intact lily pad cells after this move */
+  nextPads?: number[];
+  /** Intermediate pawn positions after swipe and before Tide Pool current drift */
+  midPawns?: PawnState[];
+  /** Pawn IDs that drifted along a water current during this move */
+  driftedIds?: number[];
 }
 
 /**

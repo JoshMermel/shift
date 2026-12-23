@@ -15,7 +15,7 @@ Swipe or use the keyboard to shift every unblocked dot in the same direction at 
 
 ## Inspiration & Credits
 
-SHIFT is an independent tribute to Nitako's discontinued Android game **Move: A Brain Shifting Puzzle** (`com.nitako.move`). All 2,400 campaign puzzles across 24 books and the on-the-fly generator are 100% original — built from scratch to capture the clean, tactile feel and crisp solution structure that made *Move* so memorable, organized into six distinct biomes with bespoke synthesized Web Audio soundscapes and cross-biome duets.
+SHIFT is an independent tribute to Nitako's discontinued Android game **Move: A Brain Shifting Puzzle** (`com.nitako.move`). All 3,000 campaign puzzles across 30 books and the on-the-fly generator are 100% original — built from scratch to capture the clean, tactile feel and crisp solution structure that made *Move* so memorable, organized into eight distinct biomes with bespoke synthesized Web Audio soundscapes and cross-biome duets.
 
 ## Biomes & Features
 
@@ -26,9 +26,9 @@ SHIFT is an independent tribute to Nitako's discontinued Android game **Move: A 
   4. `4×4 · 4 Colors`
   5. `5×5 · 1 Color`
   6. `5×5 · 5 Colors`
-- **Ice (5 Core + 4 Crossovers — Piano + Xylophone)** — Every dot **slides as far as possible** until stopped by a wall, edge, or another dot.
+- **Ice (5 Core + 6 Crossovers — Piano + Xylophone)** — Every dot **slides as far as possible** until stopped by a wall, edge, or another dot.
   - Core: `4×4 · 1 Color`, `4×4 · 4 Colors`, `5×5 · 1 Color`, `5×5 · 4 Colors`, `6×6 · 4 Colors`
-  - Crossovers: `5×5 · Frozen Dots` (Ice + Forest), `5×5 · Crumbling Ice` (Ice + Temple), `5×5 · Ice Neutral Dot` (Ice + Desert), `7×7 · Ice Drift` (Ice + Space)
+  - Crossovers: `5×5 · Frozen Dots` (Ice + Forest), `5×5 · Crumbling Ice` (Ice + Temple), `5×5 · Ice Neutral Dot` (Ice + Desert), `7×7 · Ice Drift` (Ice + Space), `5×5 · Frozen Marsh` (Ice + Swamp), `5×5 · Riptide` (Ice + Tide Pool)
 - **Forest (3 Core + 1 Crossover — Flute + Violin)** — 1-step movement with **Vines**: linked dots move together as one rigid piece.
   - Core: `4×4 · Vines`, `5×5 · Vines`, `5×5 · Double Vines`
   - Crossover: `5×5 · Frozen Dots` (Ice + Forest)
@@ -41,6 +41,12 @@ SHIFT is an independent tribute to Nitako's discontinued Android game **Move: A 
 - **Space (1 Core + 2 Crossovers — Glass Bell + Ethereal Pad)** — Wide `6×6`–`7×7` boards with just **2 colored dots**.
   - Core: `7×7 · 2 Dots`
   - Crossovers: `6×6 · Binary + Moon` (Space + Desert), `7×7 · Ice Drift` (Ice + Space)
+- **Swamp (2 Core + 1 Crossover — Woodblock + Bassoon)** — **Sinking Lily Pads**: walkable pads that sink into impassable water the moment a dot leaves them unoccupied — letting you build your own brakes mid-solve.
+  - Core: `4×4 · Lily Pads`, `5×5 · Lily Pads`
+  - Crossover: `5×5 · Frozen Marsh` (Ice + Swamp)
+- **Tide Pool (2 Core + 1 Crossover — Steel Pan + Ocean Shimmer)** — **Water Currents**: directional chevron tiles that automatically drift any resting dot 1 cell after each move.
+  - Core: `4×4 · Currents`, `5×5 · Currents`
+  - Crossover: `5×5 · Riptide` (Ice + Tide Pool)
 - **Custom Puzzle Generator** — Generate fresh, exact-optimal puzzles on the fly in a background Web Worker. Choose movement physics (`Classic` / `Ice`), board size (`3×3`–`7×7`), colored dots (`1`–`5`), number of colors, neutral dots (`0`–`2`), and target solution length (`Short`, `Med`, `Long`, or an `Exact` move count).
 - **Live Exact Optimal Hints** — Built-in A\* (Classic) and exact BFS (Ice) solvers compute a genuinely optimal next move from *any* board state, even if you wander off-path.
 - **Hidden-Par Reward Tiers** — No forced move-limit game overs. Par stays hidden during play; on victory, you earn a tier and learn how many moves reach the next tier up:
@@ -48,7 +54,7 @@ SHIFT is an independent tribute to Nitako's discontinued Android game **Move: A 
   - **★★★ Near Perfect**: within 2–3 moves of optimal
   - **★★ Nice Solve**: within 5–7 moves of optimal
   - **★ Cleared**: any completion
-- **Installable PWA & Offline Support** — Add SHIFT to your iOS/Android home screen or desktop for a standalone full-screen app experience. All 2,400 puzzles and the custom puzzle generator work completely offline once loaded.
+- **Installable PWA & Offline Support** — Add SHIFT to your iOS/Android home screen or desktop for a standalone full-screen app experience. All 3,000 puzzles and the custom puzzle generator work completely offline once loaded.
 - **Accessibility & Ergonomics** — **Auto / Light / Dark** appearance (follows system preference by default), optional **Vim mode**, **Color-blind shapes** (`● ▲ ■ ◆ ★`), mobile **Micro Haptics** (with Settings toggle), full **Undo / Redo**, and synthesized Web Audio chimes (with mute toggle). Progress and settings save automatically in `localStorage`.
 
 ## Controls
@@ -70,7 +76,7 @@ On the victory card, press `N` / `Enter` / `Space` for the next level (or a new 
 ```bash
 npm install
 npm run dev      # Start local dev server
-npm test         # Verify all 2,400 campaign puzzles, live hint solvers, and custom generator
+npm test         # Verify all 3,000 campaign puzzles, live hint solvers, and custom generator
 npm run build    # Type-check and build production bundle into dist/
 npm run preview  # Preview the production build locally
 ```
