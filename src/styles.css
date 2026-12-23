@@ -568,7 +568,7 @@ h1 {
   stroke: #0c2638;
 }
 
-/* Swamp Sinking Lily Pads: intact muted sage leaf (walkable) -> sunk solid teal water barrier (impassable) */
+/* Swamp Sinking Lily Pads: green lily pad floats right over teal water, then sinks away leaving only the water */
 .pad-tile {
   position: absolute;
   inset: 0;
@@ -588,20 +588,12 @@ h1 {
   color: #154c57;
   display: grid;
   place-items: center;
-  opacity: 0;
-  transform: scale(0.92);
-  transition: opacity 180ms ease, transform 180ms ease;
 }
 
 .board-shell.biome-ice .pad-water {
   background: #53a4c7;
   border-color: #154661;
   color: #10374d;
-}
-
-.pad-tile.is-sunk .pad-water {
-  opacity: 1;
-  transform: scale(1);
 }
 
 .pad-water-svg {
@@ -611,14 +603,14 @@ h1 {
 
 .pad-leaf {
   position: relative;
-  width: 92%;
-  height: 92%;
-  color: #1f3b1a;
-  transition: opacity 160ms ease, transform 160ms ease;
+  width: 86%;
+  height: 86%;
+  color: #1c3817;
+  transition: opacity 180ms ease, transform 180ms ease;
 }
 
 .pad-leaf-fill {
-  fill: #69a353;
+  fill: #66a34f;
 }
 
 .board-shell.biome-ice .pad-leaf {
@@ -631,7 +623,7 @@ h1 {
 
 .pad-tile.is-sunk .pad-leaf {
   opacity: 0;
-  transform: scale(0.55);
+  transform: scale(0.45);
 }
 
 /* Tide Pool Water Currents: crisp flat directional double-chevron floor tile */

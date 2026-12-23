@@ -266,8 +266,12 @@ static vector<SwampLevel> generateSwampBook(
             padList.push_back(openCells[i]);
         }
 
-        // Start pawns can be placed on any open cell (including pads or plain floor)
-        vector<int> startPool = openCells;
+        // Start pawns ONLY on plain non-pad floor cells so every lily pad is clearly uncovered at start
+        vector<int> startPool;
+        for (int cell : openCells) {
+            if (padIdxAtCell[cell] < 0) startPool.push_back(cell);
+        }
+        if ((int)startPool.size() < P + 2) continue;
         shuffle(startPool.begin(), startPool.end(), rng);
         int startPos[4];
         for (int i = 0; i < P; i++) startPos[i] = startPool[i];
@@ -968,16 +972,13 @@ static void writeTideBookJson(
     out << "    }";
 }
 
-int main() {
+int main(int argc, char** argv) {
     auto t0 = chrono::steady_clock::now();
+    bool swampOnly = (argc > 1 && string(argv[1]) == "--swamp-only");
 
-    auto swamp4 = generateSwampBook("4x4 Lily Pads", 4, 3, false, 1, 3, 2, 3, 5, 11, 100, 6000, 60101);
-    auto swamp5 = generateSwampBook("5x5 Lily Pads", 5, 4, false, 2, 5, 2, 4, 6, 13, 100, 8000, 60202);
-    auto swampIce = generateSwampBook("5x5 Frozen Marsh", 5, 4, true, 2, 5, 2, 3, 5, 12, 100, 9000, 60303);
-
-    auto tide4 = generateTideBook("4x4 Currents", 4, 3, false, 1, 3, 2, 3, 5, 11, 100, 6000, 70101);
-    auto tide5 = generateTideBook("5x5 Currents", 5, 4, false, 2, 5, 2, 4, 6, 13, 100, 7000, 70202);
-    auto tideIce = generateTideBook("5x5 Riptide", 5, 4, true, 2, 5, 3, 4, 5, 12, 100, 8000, 70303);
+    auto swamp4 = generateSwampBook("4x4 Lily Pads", 4, 3, false, 1, 3, 2, 3, 5, 11, 100, 7000, 60101);
+    auto swamp5 = generateSwampBook("5x5 Lily Pads", 5, 4, false, 2, 5, 2, 4, 6, 13, 100, 9000, 60202);
+    auto swampIce = generateSwampBook("5x5 Frozen Marsh", 5, 4, true, 2, 5, 2, 3, 5, 12, 100, 10000, 60303);
 
     {
         ofstream f("/Users/joshmermelstein/projects/shift/src/data/swamp_books.json");
@@ -987,6 +988,20 @@ int main() {
         writeSwampBookJson(f, 602, "5×5 · Lily Pads", "4 colors · sink to build brakes", "classic", "swamp", {}, swamp5);
         f << "\n  ]\n}\n";
     }
+    if (swampOnly) {
+        ofstream f("/tmp/ice_swamp_only.json");
+        f << "{\n  \"books\": [\n";
+        writeSwampBookJson(f, 603, "5×5 · Frozen Marsh", "4 colors · slide & sink", "ice", "ice", {"swamp"}, swampIce);
+        f << "\n  ]\n}\n";
+        auto ms = chrono::duration_cast<chrono::milliseconds>(chrono::steady_clock::now() - t0).count();
+        cout << "Done (swamp-only) in " << fixed << setprecision(2) << (ms / 1000.0) << "s\n";
+        return 0;
+    }
+
+    auto tide4 = generateTideBook("4x4 Currents", 4, 3, false, 1, 3, 2, 3, 5, 11, 100, 6000, 70101);
+    auto tide5 = generateTideBook("5x5 Currents", 5, 4, false, 2, 5, 2, 4, 6, 13, 100, 7000, 70202);
+    auto tideIce = generateTideBook("5x5 Riptide", 5, 4, true, 2, 5, 3, 4, 5, 12, 100, 8000, 70303);
+
     {
         ofstream f("/Users/joshmermelstein/projects/shift/src/data/tidepool_books.json");
         f << "{\n  \"books\": [\n";

@@ -784,6 +784,18 @@ class ShiftApp {
     this.boardView?.clearHint();
 
     if (!outcome.changed) {
+      if (outcome.midPawns && outcome.driftedIds && outcome.driftedIds.length > 0) {
+        // Tide Pool upstream wash-back: show the dot stepping onto the opposing current and getting pushed right back
+        this.boardView?.updatePawns(outcome.midPawns, outcome.blockedIds, dir, outcome.maxSlideCells);
+        sound.playDrift();
+        haptics.blocked();
+        const beatMs = ctx.mode === 'ice' ? Math.min(185, 100 + outcome.maxSlideCells * 20) : 120;
+        this.driftTimer = window.setTimeout(() => {
+          this.driftTimer = null;
+          this.boardView?.updatePawns(pawns, [], null, 1);
+        }, beatMs);
+        return;
+      }
       sound.playBlocked(ctx.biomes);
       haptics.blocked();
       this.boardView?.updatePawns(pawns, outcome.blockedIds, dir, 0);

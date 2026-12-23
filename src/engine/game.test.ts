@@ -94,6 +94,11 @@ describe('SHIFT 10-biome campaign integrity (36 books · 3,600 levels)', () => {
         }
         if (lv.pads && lv.pads.length > 0) {
           expect(pads.length).toBeLessThan(lv.pads.length);
+          // No dot ever starts on top of a lily pad so every pad is uncovered at start
+          const padSet = new Set(lv.pads);
+          for (const [, pos] of lv.pawns) {
+            expect(padSet.has(pos)).toBe(false);
+          }
         }
       }
     }
@@ -212,6 +217,21 @@ describe('SHIFT 10-biome campaign integrity (36 books · 3,600 levels)', () => {
     const right = stepLevel(lv, pawns, 'R', 'classic');
     expect(right.changed).toBe(true);
     expect(right.solved).toBe(true);
+  });
+
+  it('Tide Pool returns midPawns & driftedIds for upstream wash-back no-op moves (Book 701 Level 1)', () => {
+    const book701 = tidePoolCampaign.books.find((b) => b.id === 701)!;
+    const lv = book701.levels[0];
+    const start = createInitialPawns(lv);
+    const afterDown = stepLevel(lv, start, 'D', 'classic');
+    expect(afterDown.changed).toBe(true);
+    // Going Left steps green dot onto cell 12 ('R' current), which pushes it right back to 13
+    const afterLeft = stepLevel(lv, afterDown.nextPawns, 'L', 'classic');
+    expect(afterLeft.changed).toBe(false);
+    expect(afterLeft.midPawns).toBeDefined();
+    expect(afterLeft.midPawns![2].pos).toBe(12);
+    expect(afterLeft.nextPawns[2].pos).toBe(13);
+    expect(afterLeft.driftedIds).toEqual([2]);
   });
 
   it('reward tiers and one-tier-better prompts work cleanly', () => {
