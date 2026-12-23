@@ -64,23 +64,26 @@ export class BoardView {
     level: LevelData,
     pawns: PawnState[],
     mode: GameMode = 'classic',
-    biomes: Biome | Biome[] = mode,
+    biomes: Biome | Biome[] = mode === 'ice' ? 'ice' : 'caves',
     intactCracked?: number[]
   ): void {
     this.level = level;
     this.mode = mode;
     this.clearHint();
-    const biomeList = Array.isArray(biomes) ? (biomes.length > 0 ? biomes : [mode]) : [biomes];
+    const fallbackBiome: Biome = mode === 'ice' ? 'ice' : 'caves';
+    const biomeList = Array.isArray(biomes) ? (biomes.length > 0 ? biomes : [fallbackBiome]) : [biomes];
     const primaryBiome = biomeList[0];
     const hasForest = biomeList.includes('forest');
     const size = level.size;
     this.root.style.setProperty('--grid-size', String(size));
     this.root.style.setProperty('--slide-ms', mode === 'ice' ? '185ms' : '145ms');
     this.root.classList.toggle('mode-ice', mode === 'ice');
-    this.root.classList.toggle('biome-classic', primaryBiome === 'classic');
+    this.root.classList.toggle('biome-caves', primaryBiome === 'caves');
     this.root.classList.toggle('biome-ice', primaryBiome === 'ice');
     this.root.classList.toggle('biome-forest', primaryBiome === 'forest');
-    this.root.classList.toggle('biome-volcano', primaryBiome === 'volcano');
+    this.root.classList.toggle('biome-temple', primaryBiome === 'temple');
+    this.root.classList.toggle('biome-desert', primaryBiome === 'desert');
+    this.root.classList.toggle('biome-space', primaryBiome === 'space');
     this.root.classList.toggle('grid-large', size >= 7);
 
     this.gridEl.innerHTML = '';
@@ -127,8 +130,12 @@ export class BoardView {
         if (!intactSet.has(pos)) crackedEl.classList.add('is-shattered');
         crackedEl.innerHTML = `
           <svg viewBox="0 0 40 40" class="cracked-svg" aria-hidden="true">
-            <path d="M8 5 L17 16 L13 23 L24 35 M31 8 L20 19 M11 32 L18 24" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
-            <path d="M8 5 L17 16 L13 23 L24 35 M31 8 L20 19" fill="none" class="cracked-ember" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+            <rect x="0" y="0" width="20" height="13.5" class="brick-alt" />
+            <rect x="11" y="13.5" width="18" height="13" class="brick-alt" />
+            <rect x="20" y="26.5" width="20" height="13.5" class="brick-alt" />
+            <path d="M0 13.5 H40 M0 26.5 H40 M20 0 V13.5 M11 13.5 V26.5 M29 13.5 V26.5 M20 26.5 V40" fill="none" stroke="currentColor" stroke-width="2.4" />
+            <path d="M23 13.5 L18 20 L22 26.5 M18 20 L13 22" fill="none" class="brick-crack" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            <polygon points="33,0 40,0 40,7 36,5" fill="currentColor" />
           </svg>
         `;
         cell.appendChild(crackedEl);
@@ -290,6 +297,23 @@ export class BoardView {
       <div class="hint-badge" aria-hidden="true">
         <svg viewBox="0 0 24 24" width="38" height="38" style="transform: rotate(${angle}deg)">
           <path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </div>
+    `;
+    this.hintOverlay.classList.add('visible');
+    this.hintTimer = window.setTimeout(() => {
+      this.hintOverlay.classList.remove('visible');
+      this.hintTimer = null;
+    }, 1100);
+  }
+
+  showUndoHint(): void {
+    this.clearHint();
+    this.hintOverlay.innerHTML = `
+      <div class="hint-badge" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="36" height="36">
+          <path d="M9 14L4 9l5-5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M20 20v-7a4 4 0 0 0-4-4H4" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
       </div>
     `;

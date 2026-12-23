@@ -23,7 +23,9 @@
   --board-border: #18181b;
   --board-ice-border: #163044;
   --board-forest-border: #143022;
-  --board-volcano-border: #381d18;
+  --board-temple-border: #3b2b1d;
+  --board-desert-border: #473222;
+  --board-space-border: #1d2440;
   --backdrop: rgba(24, 24, 27, 0.5);
 }
 
@@ -52,7 +54,9 @@
   --board-border: #383842;
   --board-ice-border: #2e506b;
   --board-forest-border: #28523d;
-  --board-volcano-border: #63342b;
+  --board-temple-border: #664c35;
+  --board-desert-border: #735238;
+  --board-space-border: #3c4875;
   --backdrop: rgba(0, 0, 0, 0.68);
 }
 
@@ -358,10 +362,22 @@ h1 {
   border-color: var(--board-forest-border);
 }
 
-/* Volcano board: flat matte volcanic basalt */
-.board-shell.biome-volcano {
-  background: #36201c;
-  border-color: var(--board-volcano-border);
+/* Temple board: flat warm sandstone & earth */
+.board-shell.biome-temple {
+  background: #362b21;
+  border-color: var(--board-temple-border);
+}
+
+/* Desert board: flat deep dusk sand */
+.board-shell.biome-desert {
+  background: #3c2d23;
+  border-color: var(--board-desert-border);
+}
+
+/* Space board: flat deep midnight indigo */
+.board-shell.biome-space {
+  background: #1b2138;
+  border-color: var(--board-space-border);
 }
 
 .board-shell.grid-large {
@@ -402,11 +418,19 @@ h1 {
   background: #0f231a;
 }
 
-.board-shell.biome-volcano .cell-empty {
-  background: #1b1110;
+.board-shell.biome-temple .cell-empty {
+  background: #1f1914;
 }
 
-/* 2. Wall block: solid bright flat gray — unmistakable against dark empty cells */
+.board-shell.biome-desert .cell-empty {
+  background: #231a15;
+}
+
+.board-shell.biome-space .cell-empty {
+  background: #0b0e1a;
+}
+
+/* 2. Wall block: solid bright flat stone — unmistakable against dark empty cells */
 .cell-wall {
   background: #d4d2cb;
 }
@@ -419,18 +443,27 @@ h1 {
   background: #c4cfc0;
 }
 
-.board-shell.biome-volcano .cell-wall {
-  background: #cfc4be;
+.board-shell.biome-temple .cell-wall {
+  background: #dfd6c3;
 }
 
-/* One-use Cracked Obsidian block (Volcano): solid cracked stone so it reads unmistakably as a breakable wall, not a goal */
+.board-shell.biome-desert .cell-wall {
+  background: #e3d5be;
+}
+
+.board-shell.biome-space .cell-wall {
+  background: #cfd4e6;
+}
+
+/* One-use Crumbling Bricks (Temple & Ice+Temple): flat staggered masonry bricks with crisp mortar + hairline crack */
 .cracked-tile {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: #8f7f78;
-  border: 2px solid #594b45;
-  color: #1b1110;
+  overflow: hidden;
+  background: #c87d4e;
+  border: 2px solid #5c2d16;
+  color: #5c2d16;
   display: grid;
   place-items: center;
   pointer-events: none;
@@ -443,12 +476,32 @@ h1 {
 }
 
 .cracked-svg {
-  width: 82%;
-  height: 82%;
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 
-.cracked-ember {
-  stroke: #ea580c;
+.brick-alt {
+  fill: #d68e5e;
+}
+
+.brick-crack {
+  stroke: #36190a;
+}
+
+/* Hybrid Ice + Temple (Crumbling Ice): crisp frosted ice-brick masonry */
+.board-shell.biome-ice .cracked-tile {
+  background: #6fb1d6;
+  border-color: #1b4660;
+  color: #1b4660;
+}
+
+.board-shell.biome-ice .brick-alt {
+  fill: #84c2e3;
+}
+
+.board-shell.biome-ice .brick-crack {
+  stroke: #0c2638;
 }
 
 .cell-wall.wall-join-t { border-top-left-radius: 1px; border-top-right-radius: 1px; }
@@ -1081,10 +1134,21 @@ h1 {
   border: 1px solid rgba(0, 0, 0, 0.25);
 }
 
-.bp-swatch-classic { background: #18181b; }
-.bp-swatch-ice     { background: #38bdf8; }
-.bp-swatch-forest  { background: #22c55e; }
-.bp-swatch-volcano { background: #ea580c; }
+.bp-swatch-caves  { background: #52525b; }
+.bp-swatch-ice    { background: #38bdf8; }
+.bp-swatch-forest { background: #22c55e; }
+.bp-swatch-temple { background: #c87d4e; }
+.bp-swatch-desert { background: #eab308; }
+.bp-swatch-space  { background: #818cf8; }
+
+.bp-section-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-dim);
+  margin-top: 2px;
+}
 
 .bp-drill-head {
   display: flex;
@@ -1361,7 +1425,7 @@ h1 {
     padding: 13px 6px;
   }
   .bp-cards {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, 1fr);
   }
   .gen-row {
     flex-direction: column;
@@ -1371,6 +1435,12 @@ h1 {
   .kbd-hint,
   .kbd-tag {
     display: none;
+  }
+}
+
+@media (max-width: 360px) {
+  .bp-cards {
+    grid-template-columns: 1fr;
   }
 }
 

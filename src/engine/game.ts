@@ -692,12 +692,13 @@ function computeLinkedHint(
 }
 
 /**
- * Exact A* solver for Volcano levels with one-use cracked obsidian blocks.
- * Packs pawn positions (5 bits each, up to 4 pawns = 20 bits) + intact cracked bitmask (<=4 bits).
+ * Exact solver for Temple / Ice+Temple levels with one-use crumbling brick blocks.
+ * Supports both Classic (A*) and Ice (exact BFS) with 5-bit pawn packing + <=4-bit brick mask.
  */
 function computeCrackedHint(
   level: LevelData,
   currentPawns: PawnState[],
+  mode: GameMode,
   intactCracked: number[],
   maxNodes: number
 ): Direction | null {
@@ -736,7 +737,6 @@ function computeCrackedHint(
   }
   if ((startKey & pawnMask) === goalPawnsKey) return null;
 
-  const gridDist = getGridDist(level);
   const occ = new Uint8Array(nCells);
   const order = new Array<number>(nPawns);
   const uArr = new Array<number>(nPawns);
@@ -747,15 +747,6 @@ function computeCrackedHint(
     for (let i = 0; i < nPawns; i++) out[i] = (key >>> (bits * i)) & cellMask;
   };
 
-  const heuristic = (arr: number[]): number => {
-    let h = 0;
-    for (let i = 0; i < nPawns; i++) {
-      const d = gridDist[arr[i] * nCells + goalArr[i]];
-      if (d > h) h = d;
-    }
-    return h;
-  };
-
   const stepPacked = (key: number, arr: number[], dir: Direction): number => {
     const [dr, dc] = DIR_DELTA[dir];
     const cmask = key >>> shiftC;
@@ -764,27 +755,76 @@ function computeCrackedHint(
     let brokenBits = 0;
     for (let k = 0; k < nPawns; k++) {
       const i = order[k];
-      const r = Math.floor(arr[i] / size);
-      const c = arr[i] % size;
-      const nr = r + dr;
-      const nc = c + dc;
-      if (nr >= 0 && nr < size && nc >= 0 && nc < size) {
-        const np = nr * size + nc;
-        const ci = crackedIdxAt[np];
-        if (ci >= 0 && ((cmask >>> ci) & 1)) {
-          brokenBits |= 1 << ci;
-        } else if (!permWalls[np] && !occ[np]) {
-          occ[np] = 1;
-          nxt[i] = np;
-          continue;
+      let r = Math.floor(arr[i] / size);
+      let c = arr[i] % size;
+      if (mode === 'ice') {
+        while (true) {
+          const nr = r + dr;
+          const nc = c + dc;
+          if (nr < 0 || nr >= size || nc < 0 || nc >= size) break;
+          const np = nr * size + nc;
+          const ci = crackedIdxAt[np];
+          if (ci >= 0 && ((cmask >>> ci) & 1)) {
+            brokenBits |= 1 << ci;
+            break;
+          }
+          if (permWalls[np] || occ[np]) break;
+          r = nr;
+          c = nc;
+        }
+      } else {
+        const nr = r + dr;
+        const nc = c + dc;
+        if (nr >= 0 && nr < size && nc >= 0 && nc < size) {
+          const np = nr * size + nc;
+          const ci = crackedIdxAt[np];
+          if (ci >= 0 && ((cmask >>> ci) & 1)) {
+            brokenBits |= 1 << ci;
+          } else if (!permWalls[np] && !occ[np]) {
+            r = nr;
+            c = nc;
+          }
         }
       }
-      occ[arr[i]] = 1;
-      nxt[i] = arr[i];
+      const fp = r * size + c;
+      occ[fp] = 1;
+      nxt[i] = fp;
     }
     let res = (cmask & ~brokenBits) << shiftC;
     for (let i = 0; i < nPawns; i++) res |= nxt[i] << (bits * i);
     return res;
+  };
+
+  if (mode === 'ice') {
+    const firstDir = new Map<number, Direction>();
+    const visited = new Set<number>([startKey]);
+    const queue: number[] = [startKey];
+    let qh = 0;
+    while (qh < queue.length && visited.size < maxNodes) {
+      const u = queue[qh++];
+      unpackPos(u, uArr);
+      const pFirst = firstDir.get(u);
+      for (const dir of ALL_DIRECTIONS) {
+        const v = stepPacked(u, uArr, dir);
+        if (v === u || visited.has(v)) continue;
+        const fd = pFirst ?? dir;
+        if ((v & pawnMask) === goalPawnsKey) return fd;
+        visited.add(v);
+        firstDir.set(v, fd);
+        queue.push(v);
+      }
+    }
+    return null;
+  }
+
+  const gridDist = getGridDist(level);
+  const heuristic = (arr: number[]): number => {
+    let h = 0;
+    for (let i = 0; i < nPawns; i++) {
+      const d = gridDist[arr[i] * nCells + goalArr[i]];
+      if (d > h) h = d;
+    }
+    return h;
   };
 
   const maxF = 48;
@@ -828,7 +868,7 @@ function computeCrackedHint(
 
 /**
  * Fast exact solver from ANY live board state so the Hint button always gives
- * a genuinely optimal next move (supports Classic, Ice, Neutral Dot, Forest Vines, Volcano Cracked Obsidian, and 7x7 2 Dots).
+ * a genuinely optimal next move across all 6 biomes and crossovers.
  */
 export function computeOptimalHint(
   level: LevelData,
@@ -844,7 +884,7 @@ export function computeOptimalHint(
   if (level.cracked && level.cracked.length > 0) {
     const remaining = intactCracked ?? level.cracked;
     if (remaining.length > 0) {
-      return computeCrackedHint(level, currentPawns, remaining, maxNodes);
+      return computeCrackedHint(level, currentPawns, mode, remaining, maxNodes);
     }
   }
   if (mode === 'ice') {

@@ -1,6 +1,6 @@
 export type Direction = 'U' | 'D' | 'L' | 'R';
 export type GameMode = 'classic' | 'ice';
-export type Biome = 'classic' | 'ice' | 'forest' | 'volcano';
+export type Biome = 'caves' | 'ice' | 'forest' | 'temple' | 'desert' | 'space';
 
 export interface LevelData {
   id: number;

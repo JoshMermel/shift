@@ -5,5 +5,6 @@ tools/gen_ice_packs
 tools/gen_new_books
 tools/gen_linked_books
 tools/gen_biome_books
+tools/gen_expansion_books
 .DS_Store
 *.log

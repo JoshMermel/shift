@@ -15,35 +15,32 @@ Swipe or use the keyboard to shift every unblocked dot in the same direction at 
 
 ## Inspiration & Credits
 
-SHIFT is an independent tribute to Nitako's discontinued Android game **Move: A Brain Shifting Puzzle** (`com.nitako.move`). All 2,100 campaign puzzles and the on-the-fly generator are 100% original — built from scratch to capture the clean, tactile feel and crisp solution structure that made *Move* so memorable, organized into four distinct biomes with bespoke synthesized Web Audio soundscapes.
+SHIFT is an independent tribute to Nitako's discontinued Android game **Move: A Brain Shifting Puzzle** (`com.nitako.move`). All 2,400 campaign puzzles across 24 books and the on-the-fly generator are 100% original — built from scratch to capture the clean, tactile feel and crisp solution structure that made *Move* so memorable, organized into six distinct biomes with bespoke synthesized Web Audio soundscapes and cross-biome duets.
 
 ## Biomes & Features
 
-- **Classic (8 Books · 800 Puzzles — Marimba)** — Every unblocked dot moves **1 cell** together per swipe.
+- **Caves (6 Books · 600 Puzzles — Marimba)** — Core 1-step movement where every unblocked dot moves **1 cell** together per swipe.
   1. `3×3 · 1 Color`
   2. `3×3 · 3 Colors`
   3. `4×4 · 1 Color`
   4. `4×4 · 4 Colors`
   5. `5×5 · 1 Color`
   6. `5×5 · 5 Colors`
-  7. `4×4 · Neutral Dot` (3 colored + 1 neutral `○`)
-  8. `7×7 · 2 Dots` (2 colors)
-- **Ice (8 Books · 800 Puzzles — Piano + Xylophone)** — Every dot **slides as far as possible** until stopped by a wall, edge, or another dot.
-  1. `4×4 · 1 Color` (3 dots)
-  2. `4×4 · 4 Colors` (4 dots)
-  3. `5×5 · 1 Color` (4 dots)
-  4. `5×5 · 4 Colors` (4 dots)
-  5. `6×6 · 4 Colors` (4 dots)
-  6. `5×5 · Neutral Dot` (3 colored + 1 neutral `○`)
-  7. `7×7 · 2 Dots` (2 colors)
-  8. `5×5 · Frozen Dots` (4 colors · 1 frozen pair)
-- **Forest (3 Books · 300 Puzzles — Flute + Violin)** — 1-step movement with **Vines**: linked dots move together as one rigid piece.
-  1. `4×4 · Vines` (3 colors · 1 vine pair)
-  2. `5×5 · Vines` (4 colors · 1 vine pair)
-  3. `5×5 · Double Vines` (5 colors · 2 vine pairs)
-- **Volcano (2 Books · 200 Puzzles — Drums + Choir)** — 1-step movement with **Cracked Obsidian**: one-use brakes that stop a dot once, then shatter into open floor.
-  1. `4×4 · Cracked Obsidian` (3 colors · one-use brakes)
-  2. `5×5 · Cracked Obsidian` (4 colors · one-use brakes)
+- **Ice (5 Core + 4 Crossovers — Piano + Xylophone)** — Every dot **slides as far as possible** until stopped by a wall, edge, or another dot.
+  - Core: `4×4 · 1 Color`, `4×4 · 4 Colors`, `5×5 · 1 Color`, `5×5 · 4 Colors`, `6×6 · 4 Colors`
+  - Crossovers: `5×5 · Frozen Dots` (Ice + Forest), `5×5 · Crumbling Ice` (Ice + Temple), `5×5 · Ice Neutral Dot` (Ice + Desert), `7×7 · Ice Drift` (Ice + Space)
+- **Forest (3 Core + 1 Crossover — Flute + Violin)** — 1-step movement with **Vines**: linked dots move together as one rigid piece.
+  - Core: `4×4 · Vines`, `5×5 · Vines`, `5×5 · Double Vines`
+  - Crossover: `5×5 · Frozen Dots` (Ice + Forest)
+- **Temple (2 Core + 1 Crossover — Drums + Choir)** — 1-step movement with **Crumbling Bricks**: one-use masonry walls that stop a dot once, then shatter into open floor.
+  - Core: `4×4 · Crumbling Bricks`, `5×5 · Crumbling Bricks`
+  - Crossover: `5×5 · Crumbling Ice` (Ice + Temple)
+- **Desert (2 Core + 2 Crossovers — Plucked Harp + Hand Drum)** — **Neutral Dots (`○`)** that move with your colored dots and act as roving brakes with no goal of their own.
+  - Core: `4×4 · Neutral Dot`, `5×5 · Neutral Dot`
+  - Crossovers: `5×5 · Ice Neutral Dot` (Ice + Desert), `6×6 · Binary + Moon` (Space + Desert)
+- **Space (1 Core + 2 Crossovers — Glass Bell + Ethereal Pad)** — Wide `6×6`–`7×7` boards with just **2 colored dots**.
+  - Core: `7×7 · 2 Dots`
+  - Crossovers: `6×6 · Binary + Moon` (Space + Desert), `7×7 · Ice Drift` (Ice + Space)
 - **Custom Puzzle Generator** — Generate fresh, exact-optimal puzzles on the fly in a background Web Worker. Choose movement physics (`Classic` / `Ice`), board size (`3×3`–`7×7`), colored dots (`1`–`5`), number of colors, neutral dots (`0`–`2`), and target solution length (`Short`, `Med`, `Long`, or an `Exact` move count).
 - **Live Exact Optimal Hints** — Built-in A\* (Classic) and exact BFS (Ice) solvers compute a genuinely optimal next move from *any* board state, even if you wander off-path.
 - **Hidden-Par Reward Tiers** — No forced move-limit game overs. Par stays hidden during play; on victory, you earn a tier and learn how many moves reach the next tier up:
@@ -51,7 +48,7 @@ SHIFT is an independent tribute to Nitako's discontinued Android game **Move: A 
   - **★★★ Near Perfect**: within 2–3 moves of optimal
   - **★★ Nice Solve**: within 5–7 moves of optimal
   - **★ Cleared**: any completion
-- **Installable PWA & Offline Support** — Add SHIFT to your iOS/Android home screen or desktop for a standalone full-screen app experience. All 2,100 puzzles and the custom puzzle generator work completely offline once loaded.
+- **Installable PWA & Offline Support** — Add SHIFT to your iOS/Android home screen or desktop for a standalone full-screen app experience. All 2,400 puzzles and the custom puzzle generator work completely offline once loaded.
 - **Accessibility & Ergonomics** — **Auto / Light / Dark** appearance (follows system preference by default), optional **Vim mode**, **Color-blind shapes** (`● ▲ ■ ◆ ★`), mobile **Micro Haptics** (with Settings toggle), full **Undo / Redo**, and synthesized Web Audio chimes (with mute toggle). Progress and settings save automatically in `localStorage`.
 
 ## Controls
@@ -73,7 +70,7 @@ On the victory card, press `N` / `Enter` / `Space` for the next level (or a new 
 ```bash
 npm install
 npm run dev      # Start local dev server
-npm test         # Verify all 2,100 campaign puzzles, live hint solvers, and custom generator
+npm test         # Verify all 2,400 campaign puzzles, live hint solvers, and custom generator
 npm run build    # Type-check and build production bundle into dist/
 npm run preview  # Preview the production build locally
 ```

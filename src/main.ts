@@ -1,7 +1,9 @@
-import rawClassicCampaign from './data/books.json';
+import rawCavesCampaign from './data/books.json';
+import rawDesertCampaign from './data/desert_books.json';
 import rawForestCampaign from './data/forest_books.json';
 import rawIceCampaign from './data/ice_books.json';
-import rawVolcanoCampaign from './data/volcano_books.json';
+import rawSpaceCampaign from './data/space_books.json';
+import rawTempleCampaign from './data/temple_books.json';
 import { sound } from './engine/audio';
 import { computeOptimalHint, createInitialPawns, isSolved, stepLevel } from './engine/game';
 import { generateCustomLevel, maxTotalPawnsForSize, normalizeCustomParams } from './engine/generator';
@@ -39,11 +41,20 @@ import type {
 import { BoardView } from './ui/boardView';
 import './styles.css';
 
-const classicBooks: BookData[] = (rawClassicCampaign as unknown as CampaignData).books;
+const cavesBooks: BookData[] = (rawCavesCampaign as unknown as CampaignData).books;
 const iceBooks: BookData[] = (rawIceCampaign as unknown as CampaignData).books;
 const forestBooks: BookData[] = (rawForestCampaign as unknown as CampaignData).books;
-const volcanoBooks: BookData[] = (rawVolcanoCampaign as unknown as CampaignData).books;
-const allBooks: BookData[] = [...classicBooks, ...iceBooks, ...forestBooks, ...volcanoBooks];
+const templeBooks: BookData[] = (rawTempleCampaign as unknown as CampaignData).books;
+const desertBooks: BookData[] = (rawDesertCampaign as unknown as CampaignData).books;
+const spaceBooks: BookData[] = (rawSpaceCampaign as unknown as CampaignData).books;
+const allBooks: BookData[] = [
+  ...cavesBooks,
+  ...iceBooks,
+  ...forestBooks,
+  ...templeBooks,
+  ...desertBooks,
+  ...spaceBooks,
+];
 
 interface BiomeMeta {
   id: Biome;
@@ -54,15 +65,15 @@ interface BiomeMeta {
 
 const BIOMES: readonly BiomeMeta[] = [
   {
-    id: 'classic',
-    name: 'Classic',
-    blurb: '1-step shift, Neutral Dot, 2 Dots',
+    id: 'caves',
+    name: 'Caves',
+    blurb: 'Core 1-step shift, 3×3 to 5×5',
     rule: 'All dots move 1 step together unless blocked.',
   },
   {
     id: 'ice',
     name: 'Ice',
-    blurb: 'Slide to walls, Neutral Dot, Frozen Dots',
+    blurb: 'Slide to walls & crossover mixes',
     rule: 'Dots slide until blocked by a wall, edge, or another dot.',
   },
   {
@@ -72,15 +83,31 @@ const BIOMES: readonly BiomeMeta[] = [
     rule: 'Vine-linked dots move together as one rigid piece.',
   },
   {
-    id: 'volcano',
-    name: 'Volcano',
-    blurb: 'Cracked obsidian one-use brakes',
-    rule: 'Cracked obsidian stops a dot once, then shatters.',
+    id: 'temple',
+    name: 'Temple',
+    blurb: 'Crumbling Bricks & Crumbling Ice',
+    rule: 'Crumbling bricks stop a dot once, then shatter.',
+  },
+  {
+    id: 'desert',
+    name: 'Desert',
+    blurb: 'Neutral ○ dots & crossovers',
+    rule: 'Neutral ○ dots move with colored dots, with no goal of their own.',
+  },
+  {
+    id: 'space',
+    name: 'Space',
+    blurb: 'Wide 6×6–7×7 grids with 2 dots',
+    rule: 'Two dots across wide open grids — plan around drift and walls.',
   },
 ];
 
+function modeToDefaultBiome(mode: GameMode): Biome {
+  return mode === 'ice' ? 'ice' : 'caves';
+}
+
 function bookPrimaryBiome(book: BookData): Biome {
-  return book.biome ?? book.mode;
+  return book.biome ?? modeToDefaultBiome(book.mode);
 }
 
 function bookBiomes(book: BookData): Biome[] {
@@ -98,7 +125,7 @@ function booksInBiome(biome: Biome): BookData[] {
 }
 
 function biomeName(biome: Biome): string {
-  return BIOMES.find((b) => b.id === biome)?.name ?? 'Classic';
+  return BIOMES.find((b) => b.id === biome)?.name ?? 'Caves';
 }
 
 type ActivePuzzle =
@@ -133,7 +160,7 @@ interface SavedCustomSession {
 
 class ShiftApp {
   private root: HTMLElement;
-  private active: ActivePuzzle = { kind: 'book', bookId: classicBooks[0].id, levelId: 1 };
+  private active: ActivePuzzle = { kind: 'book', bookId: cavesBooks[0].id, levelId: 1 };
   private activeModal: ActiveModal = null;
   private pickerBiome: Biome | null = null;
   private browseNote: string | null = null;
@@ -256,7 +283,7 @@ class ShiftApp {
         return saved;
       }
     }
-    return { bookId: classicBooks[0].id, levelId: 1 };
+    return { bookId: cavesBooks[0].id, levelId: 1 };
   }
 
   private savedLevelForBook(bookId: number): number {
@@ -311,11 +338,21 @@ class ShiftApp {
     const def = this.defaultBookAndLevel();
     this.startLevel(def.bookId, def.levelId, 'replace');
 
-    // Legacy biome / custom hashes open the matching modal right over the board
+    // Legacy / direct biome & custom hashes open the matching modal right over the board
+    const biomeHashMap: Record<string, Biome> = {
+      '#/caves': 'caves',
+      '#/classic': 'caves',
+      '#/ice': 'ice',
+      '#/forest': 'forest',
+      '#/temple': 'temple',
+      '#/volcano': 'temple',
+      '#/desert': 'desert',
+      '#/space': 'space',
+    };
     if (hash === '#/custom') {
       this.openModal('custom');
-    } else if (hash === '#/ice' || hash === '#/forest' || hash === '#/volcano') {
-      this.pickerBiome = hash.slice(2) as Biome;
+    } else if (hash in biomeHashMap) {
+      this.pickerBiome = biomeHashMap[hash];
       this.openModal('books');
     }
   }
@@ -432,7 +469,7 @@ class ShiftApp {
   }
 
   private getBook(bookId: number): BookData {
-    return allBooks.find((b) => b.id === bookId) ?? classicBooks[0];
+    return allBooks.find((b) => b.id === bookId) ?? cavesBooks[0];
   }
 
   private getLevel(bookId: number, levelId: number): LevelData {
@@ -454,7 +491,11 @@ class ShiftApp {
       return { level, mode: book.mode, biomes: bookBiomes(book) };
     }
     if (this.active.kind === 'custom' && this.customPuzzle) {
-      return { level: this.customPuzzle.level, mode: this.customPuzzle.mode, biomes: [this.customPuzzle.mode] };
+      return {
+        level: this.customPuzzle.level,
+        mode: this.customPuzzle.mode,
+        biomes: [modeToDefaultBiome(this.customPuzzle.mode)],
+      };
     }
     return null;
   }
@@ -715,7 +756,7 @@ class ShiftApp {
       this.hideWinOverlay();
     }
     this.historyIndex--;
-    sound.playUndo(ctx?.biomes ?? 'classic');
+    sound.playUndo(ctx?.biomes ?? 'caves');
     this.boardView?.clearHint();
     this.boardView?.updatePawns(this.currentPawns(), [], null);
     this.boardView?.updateCracked(this.currentCracked());
@@ -771,6 +812,8 @@ class ShiftApp {
     this.hintBusy = false;
     if (dir) {
       this.boardView?.showHint(dir);
+    } else if (this.historyIndex > 0) {
+      this.boardView?.showUndoHint();
     }
   }
 
@@ -1163,9 +1206,9 @@ class ShiftApp {
     const open = this.activeModal === 'books';
     return `
       <div class="modal-backdrop ${open ? 'visible' : ''}" data-book-modal aria-hidden="${!open}">
-        <div class="modal-card modal-card-wide" role="dialog" aria-modal="true" aria-label="Choose a book">
+        <div class="modal-card modal-card-wide" role="dialog" aria-modal="true" aria-label="Choose a biome">
           <div class="modal-header">
-            <h3>Choose a book</h3>
+            <h3 data-book-picker-title>Choose a biome</h3>
             <button class="text-btn" data-close-modal>Done</button>
           </div>
           <div class="modal-scroll" data-book-picker-body></div>
@@ -1177,12 +1220,16 @@ class ShiftApp {
   private renderBookPickerModalBody(): void {
     const body = this.root.querySelector<HTMLElement>('[data-book-picker-body]');
     if (!body) return;
+    const titleEl = this.root.querySelector<HTMLElement>('[data-book-picker-title]');
+    if (titleEl) {
+      titleEl.textContent = this.pickerBiome === null ? 'Choose a biome' : 'Choose a book';
+    }
 
     const currentBookId = this.active.kind === 'book' ? this.active.bookId : null;
     const currentBiomes = currentBookId !== null ? bookBiomes(this.getBook(currentBookId)) : [];
 
     if (this.pickerBiome === null) {
-      // Root view: 2x2 biome cards + Custom Generator card (matching loops' bookpicker)
+      // Root view: 2x3 biome cards + Custom Generator card
       const totalAll = allBooks.reduce((s, b) => s + b.levels.length, 0);
       let clearedAll = 0;
       let trophiesAll = 0;
@@ -1203,7 +1250,7 @@ class ShiftApp {
           trophies += st.trophies;
         }
         const isCurrent = currentBiomes.includes(bm.id);
-        const metaParts = [`${books.length} books`];
+        const metaParts = [`${books.length} ${books.length === 1 ? 'book' : 'books'}`];
         if (cleared > 0) metaParts.push(`${cleared}/${total} solved`);
         if (trophies > 0) metaParts.push(`🏆 ${trophies}`);
         return `
@@ -1249,9 +1296,11 @@ class ShiftApp {
       return;
     }
 
-    // Drilled into a biome: book list
+    // Drilled into a biome: core books + Crossovers section
     const bm = BIOMES.find((b) => b.id === this.pickerBiome)!;
     const books = booksInBiome(bm.id);
+    const coreBooks = books.filter((b) => bookBiomes(b).length === 1);
+    const crossoverBooks = books.filter((b) => bookBiomes(b).length > 1);
     const total = books.reduce((s, b) => s + b.levels.length, 0);
     let cleared = 0;
     let trophies = 0;
@@ -1261,38 +1310,45 @@ class ShiftApp {
       trophies += st.trophies;
     }
 
-    const rowsHtml = books
-      .map((book) => {
-        const st = this.bookStats(book);
-        const isCurrent = book.id === currentBookId;
-        const biomes = bookBiomes(book);
-        const hybridTag =
-          biomes.length > 1
-            ? `<span class="bp-hybrid-tag">${biomes.map((id) => biomeName(id)).join(' + ')}</span>`
-            : '';
-        const trophyStr = st.trophies > 0 ? `<span class="book-trophies">🏆 ${st.trophies}</span>` : '';
-        const countDone = st.cleared >= book.levels.length ? ' is-done' : '';
-        return `
-          <button type="button" class="bp-book ${isCurrent ? 'is-current' : ''}" data-choose-book="${book.id}" ${isCurrent ? 'aria-current="true"' : ''}>
-            <div class="bp-book-main">
-              <div class="bp-book-title-row">
-                <span class="bp-book-title">${book.name}</span>
-                ${hybridTag}
-              </div>
-              ${book.subtitle ? `<div class="bp-book-sub">${book.subtitle}</div>` : ''}
+    const renderBookRow = (book: BookData) => {
+      const st = this.bookStats(book);
+      const isCurrent = book.id === currentBookId;
+      const biomes = bookBiomes(book);
+      const hybridTag =
+        biomes.length > 1
+          ? `<span class="bp-hybrid-tag">${biomes.map((id) => biomeName(id)).join(' + ')}</span>`
+          : '';
+      const trophyStr = st.trophies > 0 ? `<span class="book-trophies">🏆 ${st.trophies}</span>` : '';
+      const countDone = st.cleared >= book.levels.length ? ' is-done' : '';
+      return `
+        <button type="button" class="bp-book ${isCurrent ? 'is-current' : ''}" data-choose-book="${book.id}" ${isCurrent ? 'aria-current="true"' : ''}>
+          <div class="bp-book-main">
+            <div class="bp-book-title-row">
+              <span class="bp-book-title">${book.name}</span>
+              ${hybridTag}
             </div>
-            <div class="book-row-right">
-              ${trophyStr}
-              <span class="book-count${countDone}">${st.cleared}/${book.levels.length}</span>
-            </div>
-          </button>
-        `;
-      })
-      .join('');
+            ${book.subtitle ? `<div class="bp-book-sub">${book.subtitle}</div>` : ''}
+          </div>
+          <div class="book-row-right">
+            ${trophyStr}
+            <span class="book-count${countDone}">${st.cleared}/${book.levels.length}</span>
+          </div>
+        </button>
+      `;
+    };
+
+    const coreHtml = coreBooks.length > 0 ? `<div class="bp-list">${coreBooks.map(renderBookRow).join('')}</div>` : '';
+    const crossoverHtml =
+      crossoverBooks.length > 0
+        ? `
+          <div class="bp-section-label">Crossovers</div>
+          <div class="bp-list">${crossoverBooks.map(renderBookRow).join('')}</div>
+        `
+        : '';
 
     body.innerHTML = `
       <div class="bp-drill-head">
-        <button type="button" class="text-btn bp-back" data-picker-back>← All books</button>
+        <button type="button" class="text-btn bp-back" data-picker-back>← All biomes</button>
         <div class="bp-drill-info">
           <div class="bp-drill-title">
             <span class="bp-swatch bp-swatch-${bm.id}" aria-hidden="true"></span>
@@ -1306,7 +1362,8 @@ class ShiftApp {
         <span>·</span>
         <span>🏆 <strong>${trophies}</strong> perfect</span>
       </div>
-      <div class="bp-list">${rowsHtml}</div>
+      ${coreHtml}
+      ${crossoverHtml}
     `;
 
     body.scrollTop = 0;
@@ -1349,8 +1406,7 @@ class ShiftApp {
     const titleEl = this.root.querySelector<HTMLElement>('[data-browse-title]');
     if (titleEl) {
       const primary = bookPrimaryBiome(book);
-      const prefix = primary === 'classic' ? '' : `${biomeName(primary)} · `;
-      titleEl.textContent = `${prefix}${book.name}`;
+      titleEl.textContent = `${biomeName(primary)} · ${book.name}`;
     }
 
     const body = this.root.querySelector<HTMLElement>('[data-browse-body]');
@@ -1662,8 +1718,7 @@ class ShiftApp {
       const book = this.getBook(this.active.bookId);
       const level = this.getLevel(this.active.bookId, this.active.levelId);
       const primary = bookPrimaryBiome(book);
-      const prefix = primary === 'classic' ? '' : `${biomeName(primary)} · `;
-      bookBtnLabel = `${prefix}${book.name}`;
+      bookBtnLabel = `${biomeName(primary)} · ${book.name}`;
 
       const prevDisabled = level.id <= 1 ? 'disabled' : '';
       const nextDisabled = level.id >= book.levels.length ? 'disabled' : '';
@@ -1688,7 +1743,7 @@ class ShiftApp {
       } else if (hasLinks) {
         ruleNote = book.mode === 'ice' ? 'Dots slide · frozen pair moves as one' : 'Linked dots move as one';
       } else if (hasCracked) {
-        ruleNote = 'Cracked blocks break on impact';
+        ruleNote = book.mode === 'ice' ? 'Dots slide · bricks break on impact' : 'Crumbling bricks break on impact';
       } else if (book.mode === 'ice') {
         ruleNote = 'Dots slide to walls';
       }
@@ -1721,7 +1776,7 @@ class ShiftApp {
         </header>
 
         <nav class="nav-bar" aria-label="Book and puzzle navigation">
-          <button type="button" class="book-btn" data-open-books aria-haspopup="dialog" aria-label="Choose a book">
+          <button type="button" class="book-btn" data-open-books aria-haspopup="dialog" aria-label="Choose a biome">
             <span class="book-btn-name">${bookBtnLabel}</span>
             <span class="book-btn-caret" aria-hidden="true">▾</span>
           </button>
