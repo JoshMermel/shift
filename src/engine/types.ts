@@ -22,6 +22,8 @@ export interface BookData {
   id: number;
   mode: GameMode;
   biome?: Biome;
+  /** Additional biomes where this hybrid book should also appear */
+  alsoIn?: Biome[];
   slug: string;
   name: string;
   subtitle: string;

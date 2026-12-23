@@ -3,6 +3,8 @@ import type { LevelProgress, RewardTier, SettingsState, ThemeMode } from './type
 
 const PROGRESS_KEY = 'shift-move-progress-v1';
 const SETTINGS_KEY = 'shift-move-settings-v1';
+const LAST_PLAYED_KEY = 'shift-last-played-v1';
+const BOOK_LEVEL_KEY = 'shift-book-level-v1';
 
 export type ProgressMap = Record<string, LevelProgress>;
 
@@ -84,6 +86,55 @@ export function loadSettings(): SettingsState {
 export function saveSettings(settings: SettingsState): void {
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    // Ignore
+  }
+}
+
+export interface LastPlayedRef {
+  bookId: number;
+  levelId: number;
+}
+
+export function loadLastPlayed(): LastPlayedRef | null {
+  try {
+    const raw = localStorage.getItem(LAST_PLAYED_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<LastPlayedRef>;
+    if (typeof parsed.bookId === 'number' && typeof parsed.levelId === 'number') {
+      return { bookId: parsed.bookId, levelId: parsed.levelId };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastPlayed(bookId: number, levelId: number): void {
+  try {
+    localStorage.setItem(LAST_PLAYED_KEY, JSON.stringify({ bookId, levelId }));
+  } catch {
+    // Ignore
+  }
+}
+
+export function loadBookLevelMap(): Record<number, number> {
+  try {
+    const raw = localStorage.getItem(BOOK_LEVEL_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return parsed as Record<number, number>;
+  } catch {
+    return {};
+  }
+}
+
+export function saveBookLevel(bookId: number, levelId: number): void {
+  try {
+    const map = loadBookLevelMap();
+    map[bookId] = levelId;
+    localStorage.setItem(BOOK_LEVEL_KEY, JSON.stringify(map));
   } catch {
     // Ignore
   }

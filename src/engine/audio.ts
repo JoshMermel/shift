@@ -242,8 +242,31 @@ class SoundEngine {
     }
   }
 
-  playMove(moveIndex: number, newlySeated: boolean, biome: Biome = 'classic'): void {
-    if (biome === 'ice') {
+  private normalizeBiomes(biomes: Biome | Biome[]): Biome[] {
+    return Array.isArray(biomes) ? (biomes.length > 0 ? biomes : ['classic']) : [biomes];
+  }
+
+  playMove(moveIndex: number, newlySeated: boolean, biomes: Biome | Biome[] = 'classic'): void {
+    const list = this.normalizeBiomes(biomes);
+    const hasIce = list.includes('ice');
+    const hasForest = list.includes('forest');
+    const hasVolcano = list.includes('volcano');
+
+    // Cross-biome hybrid: Ice + Forest duet (xylophone sparkle + airy flute in consonant C maj pentatonic!)
+    if (hasIce && hasForest) {
+      const hz = this.iceHz[moveIndex % this.iceHz.length];
+      // Bright xylophone mallet transient + warm breathy flute body
+      this.tone(hz * 3, 0, 0.05, 0.02, 'sine', 0.003);
+      this.tone(hz * 4.02, 0, 0.03, 0.012, 'triangle', 0.003);
+      this.playFluteNote(hz, 0, 0.23, 0.9);
+      if (newlySeated) {
+        this.playIceNote(hz * 1.5, 0.025, 0.28, 0.55);
+        this.playViolinNote(hz * 0.75, 0.03, 0.38, 0.8);
+      }
+      return;
+    }
+
+    if (hasIce) {
       const hz = this.iceHz[moveIndex % this.iceHz.length];
       this.playIceNote(hz, 0, 0.24, 0.95);
       if (newlySeated) {
@@ -252,7 +275,7 @@ class SoundEngine {
       return;
     }
 
-    if (biome === 'forest') {
+    if (hasForest) {
       const hz = this.forestHz[moveIndex % this.forestHz.length];
       this.playFluteNote(hz, 0, 0.22, 1.0);
       if (newlySeated) {
@@ -261,7 +284,7 @@ class SoundEngine {
       return;
     }
 
-    if (biome === 'volcano') {
+    if (hasVolcano) {
       const hz = this.volcanoDrumHz[moveIndex % this.volcanoDrumHz.length];
       this.playDrumHit(hz, 0, 0.16, 0.95);
       if (newlySeated) {
@@ -288,34 +311,53 @@ class SoundEngine {
     this.noiseBurst(0.025, 0.11, 3200, 1.8, 0.045, 'highpass');
   }
 
-  playBlocked(biome: Biome = 'classic'): void {
-    if (biome === 'volcano') {
+  playBlocked(biomes: Biome | Biome[] = 'classic'): void {
+    const list = this.normalizeBiomes(biomes);
+    if (list.includes('volcano')) {
       this.playDrumHit(82, 0, 0.11, 0.65);
-    } else if (biome === 'forest') {
+    } else if (list.includes('forest')) {
       this.tone(196, 0, 0.09, 0.055, 'triangle');
     } else {
       this.tone(145, 0, 0.09, 0.07, 'triangle');
     }
   }
 
-  playUndo(biome: Biome = 'classic'): void {
-    if (biome === 'volcano') {
+  playUndo(biomes: Biome | Biome[] = 'classic'): void {
+    const list = this.normalizeBiomes(biomes);
+    if (list.includes('volcano')) {
       this.playDrumHit(110, 0, 0.1, 0.55);
-    } else if (biome === 'forest') {
+    } else if (list.includes('forest')) {
       this.playFluteNote(392, 0, 0.13, 0.6);
     } else {
       this.tone(329.63, 0, 0.1, 0.055, 'sine');
     }
   }
 
-  playWin(isPerfect: boolean, biome: Biome = 'classic'): void {
-    if (biome === 'ice') {
+  playWin(isPerfect: boolean, biomes: Biome | Biome[] = 'classic'): void {
+    const list = this.normalizeBiomes(biomes);
+    const hasIce = list.includes('ice');
+    const hasForest = list.includes('forest');
+    const hasVolcano = list.includes('volcano');
+
+    if (hasIce && hasForest) {
+      // Ice + Forest hybrid duet: warm bowed violin chord + cascading piano/xylophone + flute sparkle (C major)
+      this.playViolinNote(523.25, 0.02, 0.9, 0.85);
+      this.playViolinNote(783.99, 0.06, 0.9, 0.75);
+      const notes = isPerfect ? [523.25, 659.25, 783.99, 1046.5, 1318.51] : [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((hz, i) => {
+        this.playIceNote(hz, i * 0.07, 0.42, 0.82);
+        if (i >= 1) this.playFluteNote(hz, i * 0.07 + 0.02, 0.32, 0.65);
+      });
+      return;
+    }
+
+    if (hasIce) {
       const notes = isPerfect ? [523.25, 659.25, 783.99, 1046.5, 1318.51] : [523.25, 659.25, 783.99, 1046.5];
       notes.forEach((hz, i) => this.playIceNote(hz, i * 0.065, 0.44, isPerfect ? 1.05 : 0.9));
       return;
     }
 
-    if (biome === 'forest') {
+    if (hasForest) {
       // Bowed violin chord + ascending flute motif (G major)
       this.playViolinNote(392.0, 0.02, 0.85, 0.95);
       this.playViolinNote(587.33, 0.06, 0.85, 0.85);
@@ -325,7 +367,7 @@ class SoundEngine {
       return;
     }
 
-    if (biome === 'volcano') {
+    if (hasVolcano) {
       // Taiko drum flourish + soaring cathedral choir chord!
       this.playDrumHit(110, 0, 0.2, 1.0);
       this.playDrumHit(146.83, 0.08, 0.22, 1.05);

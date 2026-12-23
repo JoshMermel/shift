@@ -64,20 +64,23 @@ export class BoardView {
     level: LevelData,
     pawns: PawnState[],
     mode: GameMode = 'classic',
-    biome: Biome = mode,
+    biomes: Biome | Biome[] = mode,
     intactCracked?: number[]
   ): void {
     this.level = level;
     this.mode = mode;
     this.clearHint();
+    const biomeList = Array.isArray(biomes) ? (biomes.length > 0 ? biomes : [mode]) : [biomes];
+    const primaryBiome = biomeList[0];
+    const hasForest = biomeList.includes('forest');
     const size = level.size;
     this.root.style.setProperty('--grid-size', String(size));
     this.root.style.setProperty('--slide-ms', mode === 'ice' ? '185ms' : '145ms');
     this.root.classList.toggle('mode-ice', mode === 'ice');
-    this.root.classList.toggle('biome-classic', biome === 'classic');
-    this.root.classList.toggle('biome-ice', biome === 'ice');
-    this.root.classList.toggle('biome-forest', biome === 'forest');
-    this.root.classList.toggle('biome-volcano', biome === 'volcano');
+    this.root.classList.toggle('biome-classic', primaryBiome === 'classic');
+    this.root.classList.toggle('biome-ice', primaryBiome === 'ice');
+    this.root.classList.toggle('biome-forest', primaryBiome === 'forest');
+    this.root.classList.toggle('biome-volcano', primaryBiome === 'volcano');
     this.root.classList.toggle('grid-large', size >= 7);
 
     this.gridEl.innerHTML = '';
@@ -157,7 +160,7 @@ export class BoardView {
 
         const barEl = document.createElement('div');
         barEl.className = 'pawn-link-bar';
-        if (biome === 'forest') {
+        if (hasForest) {
           const leaf = document.createElement('span');
           leaf.className = 'vine-leaf';
           barEl.appendChild(leaf);
