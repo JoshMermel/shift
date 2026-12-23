@@ -6,7 +6,6 @@ export type Biome =
   | 'forest'
   | 'temple'
   | 'desert'
-  | 'space'
   | 'swamp'
   | 'tidepool'
   | 'mines';
@@ -21,14 +20,10 @@ export interface LevelData {
   cracked?: number[];
   /** Optional sinking lily pads (walkable floor that sinks into impassable water once left unoccupied) */
   pads?: number[];
-  /** Optional water current tiles [cellIndex, dir] that drift any resting dot 1 cell after each move */
+  /** Optional water current tiles [cellIndex, dir] that drift any resting dot/boulder 1 cell after each move */
   currents?: [number, Direction][];
   /** Optional pushable stone boulders (Mines: act as walls unless shoved 1 cell by a dot) */
   boulders?: number[];
-  /** Optional Pac-Man wraparound row indices (Space Warp Lanes: left/right edges connect on these rows) */
-  wrapRows?: number[];
-  /** Optional Pac-Man wraparound column indices (Space Warp Lanes: top/bottom edges connect on these columns) */
-  wrapCols?: number[];
   /** Each entry is [colorIndex, cellIndex]; colorIndex -1 = neutral dot */
   pawns: [number, number][];
   /** Each entry is [colorIndex, cellIndex] */
@@ -81,12 +76,12 @@ export interface StepOutcome {
   midPawns?: PawnState[];
   /** Pawn IDs that drifted along a water current during this move */
   driftedIds?: number[];
+  /** Intermediate boulder positions after swipe and before Tide Pool current drift (River Quarry) */
+  midBoulders?: number[];
   /** Updated boulder positions after a Mines move */
   nextBoulders?: number[];
   /** Indices of boulders shoved during this move */
   pushedBoulders?: number[];
-  /** Pawn IDs that wrapped across a Space Warp Lane tunnel edge during this move */
-  wrappedIds?: number[];
 }
 
 /**

@@ -25,7 +25,6 @@
   --board-forest-border: #143022;
   --board-temple-border: #3b2b1d;
   --board-desert-border: #473222;
-  --board-space-border: #1d2440;
   --board-swamp-border: #162619;
   --board-tidepool-border: #102a30;
   --board-mines-border: #241e19;
@@ -59,7 +58,6 @@
   --board-forest-border: #28523d;
   --board-temple-border: #664c35;
   --board-desert-border: #735238;
-  --board-space-border: #3c4875;
   --board-swamp-border: #35543c;
   --board-tidepool-border: #2b606b;
   --board-mines-border: #594b40;
@@ -380,12 +378,6 @@ h1 {
   border-color: var(--board-desert-border);
 }
 
-/* Space board: flat deep midnight indigo */
-.board-shell.biome-space {
-  background: #1b2138;
-  border-color: var(--board-space-border);
-}
-
 /* Swamp board: flat deep marsh moss */
 .board-shell.biome-swamp {
   background: #203224;
@@ -450,10 +442,6 @@ h1 {
   background: #231a15;
 }
 
-.board-shell.biome-space .cell-empty {
-  background: #0b0e1a;
-}
-
 .board-shell.biome-swamp .cell-empty {
   background: #111d14;
 }
@@ -485,10 +473,6 @@ h1 {
 
 .board-shell.biome-desert .cell-wall {
   background: #e3d5be;
-}
-
-.board-shell.biome-space .cell-wall {
-  background: #cfd4e6;
 }
 
 .board-shell.biome-swamp .cell-wall {
@@ -619,6 +603,10 @@ h1 {
   background: #1a3a52;
 }
 
+.board-shell.biome-mines .cell-current {
+  background: #152b30;
+}
+
 .current-tile {
   position: absolute;
   inset: 0;
@@ -636,67 +624,6 @@ h1 {
 .current-svg {
   width: 68%;
   height: 68%;
-}
-
-/* Space Warp Lanes: subtle lane tint + Pac-Man tunnel portals breaking right across the board border */
-.cell-warp-lane {
-  background: #131830;
-}
-
-.board-shell.biome-ice .cell-warp-lane {
-  background: #18344a;
-}
-
-.warp-mouth {
-  position: absolute;
-  pointer-events: none;
-  display: grid;
-  place-items: center;
-  background: #818cf8;
-  color: #0b0e1a;
-  z-index: 3;
-}
-
-.board-shell.biome-ice .warp-mouth {
-  background: #38bdf8;
-  color: #0c2233;
-}
-
-.warp-mouth-svg {
-  width: 11px;
-  height: 11px;
-}
-
-.warp-mouth-l {
-  left: -9px;
-  top: 14%;
-  bottom: 14%;
-  width: 14px;
-  border-radius: 4px 2px 2px 4px;
-}
-
-.warp-mouth-r {
-  right: -9px;
-  top: 14%;
-  bottom: 14%;
-  width: 14px;
-  border-radius: 2px 4px 4px 2px;
-}
-
-.warp-mouth-t {
-  top: -9px;
-  left: 14%;
-  right: 14%;
-  height: 14px;
-  border-radius: 4px 4px 2px 2px;
-}
-
-.warp-mouth-b {
-  bottom: -9px;
-  left: 14%;
-  right: 14%;
-  height: 14px;
-  border-radius: 2px 2px 4px 4px;
 }
 
 .cell-wall.wall-join-t { border-top-left-radius: 1px; border-top-right-radius: 1px; }
@@ -1364,7 +1291,6 @@ h1 {
 .bp-swatch-forest   { background: #22c55e; }
 .bp-swatch-temple   { background: #c87d4e; }
 .bp-swatch-desert   { background: #eab308; }
-.bp-swatch-space    { background: #818cf8; }
 .bp-swatch-swamp    { background: #5f944b; }
 .bp-swatch-tidepool { background: #14b8a6; }
 .bp-swatch-mines    { background: #c2995b; }

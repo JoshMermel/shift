@@ -4,7 +4,6 @@ import rawDesert from '../data/desert_books.json';
 import rawForest from '../data/forest_books.json';
 import rawIce from '../data/ice_books.json';
 import rawMines from '../data/mines_books.json';
-import rawSpace from '../data/space_books.json';
 import rawSwamp from '../data/swamp_books.json';
 import rawTemple from '../data/temple_books.json';
 import rawTidePool from '../data/tidepool_books.json';
@@ -18,7 +17,6 @@ const iceCampaign = rawIce as unknown as CampaignData;
 const forestCampaign = rawForest as unknown as CampaignData;
 const templeCampaign = rawTemple as unknown as CampaignData;
 const desertCampaign = rawDesert as unknown as CampaignData;
-const spaceCampaign = rawSpace as unknown as CampaignData;
 const swampCampaign = rawSwamp as unknown as CampaignData;
 const tidePoolCampaign = rawTidePool as unknown as CampaignData;
 const minesCampaign = rawMines as unknown as CampaignData;
@@ -29,23 +27,21 @@ const allBooks: BookData[] = [
   ...forestCampaign.books,
   ...templeCampaign.books,
   ...desertCampaign.books,
-  ...spaceCampaign.books,
   ...swampCampaign.books,
   ...tidePoolCampaign.books,
   ...minesCampaign.books,
 ];
 
-describe('SHIFT 9-biome campaign integrity (36 books · 3,600 levels)', () => {
-  it('contains 36 unique-ID books across 9 biomes with 100 levels each (3,600 total)', () => {
-    expect(cavesCampaign.books).toHaveLength(6);
-    expect(iceCampaign.books).toHaveLength(13);
-    expect(forestCampaign.books).toHaveLength(3);
+describe('SHIFT 8-biome campaign integrity (36 books · 3,600 levels)', () => {
+  it('contains 36 unique-ID books across 8 biomes with 100 levels each (3,600 total)', () => {
+    expect(cavesCampaign.books).toHaveLength(7);
+    expect(iceCampaign.books).toHaveLength(12);
+    expect(forestCampaign.books).toHaveLength(4);
     expect(templeCampaign.books).toHaveLength(2);
-    expect(desertCampaign.books).toHaveLength(2);
-    expect(spaceCampaign.books).toHaveLength(4);
+    expect(desertCampaign.books).toHaveLength(4);
     expect(swampCampaign.books).toHaveLength(2);
     expect(tidePoolCampaign.books).toHaveLength(2);
-    expect(minesCampaign.books).toHaveLength(2);
+    expect(minesCampaign.books).toHaveLength(3);
     expect(allBooks).toHaveLength(36);
 
     const seenIds = new Set<number>();
@@ -98,7 +94,7 @@ describe('SHIFT 9-biome campaign integrity (36 books · 3,600 levels)', () => {
     }
   });
 
-  it('live optimal hint solver solves off-path states across all 36 books (including Space Warp Lanes & Warp Ice)', () => {
+  it('live optimal hint solver solves off-path states across all 36 books (including Overgrown Ruins, River Quarry & Dusty Ruins)', () => {
     for (const book of allBooks) {
       const lv = book.levels[20];
       let pawns = createInitialPawns(lv);
@@ -289,9 +285,9 @@ describe('Desert & Neutral Dot double-ablation quality gate (4 books · 400 leve
   });
 });
 
-describe('Temple & Crumbling Ice optimal hints after shattering a brick', () => {
-  it('live exact hints solve partially shattered states across all 3 Crumbling Bricks books (301, 302, 303)', () => {
-    for (const id of [301, 302, 303]) {
+describe('Temple & Crumbling Bricks optimal hints after shattering a brick', () => {
+  it('live exact hints solve partially shattered states across all 5 Crumbling Bricks books (301, 302, 303, 304, 402)', () => {
+    for (const id of [301, 302, 303, 304, 402]) {
       const book = allBooks.find((b) => b.id === id)!;
       expect(book).toBeDefined();
       const lv = book.levels[15];

@@ -87,7 +87,6 @@ export class BoardView {
     this.root.classList.toggle('biome-forest', primaryBiome === 'forest');
     this.root.classList.toggle('biome-temple', primaryBiome === 'temple');
     this.root.classList.toggle('biome-desert', primaryBiome === 'desert');
-    this.root.classList.toggle('biome-space', primaryBiome === 'space');
     this.root.classList.toggle('biome-swamp', primaryBiome === 'swamp');
     this.root.classList.toggle('biome-tidepool', primaryBiome === 'tidepool');
     this.root.classList.toggle('biome-mines', primaryBiome === 'mines');
@@ -102,8 +101,6 @@ export class BoardView {
     const allPadsSet = new Set(level.pads ?? []);
     const intactPadSet = new Set(intactPads ?? level.pads ?? []);
     const currentByPos = new Map<number, Direction>(level.currents ?? []);
-    const wrapRowSet = new Set(level.wrapRows ?? []);
-    const wrapColSet = new Set(level.wrapCols ?? []);
     const goalColorByPos = new Map<number, number>();
     for (const [col, pos] of level.goals) {
       goalColorByPos.set(pos, col);
@@ -189,30 +186,6 @@ export class BoardView {
           </svg>
         `;
         cell.appendChild(currEl);
-      }
-
-      if (wrapRowSet.size > 0 || wrapColSet.size > 0) {
-        const r = Math.floor(pos / size);
-        const c = pos % size;
-        const onWrapRow = wrapRowSet.has(r);
-        const onWrapCol = wrapColSet.has(c);
-        if ((onWrapRow || onWrapCol) && !wallSet.has(pos) && !goalColorByPos.has(pos)) {
-          cell.classList.add('cell-warp-lane');
-        }
-        const addMouth = (side: 'l' | 'r' | 't' | 'b', angle: number) => {
-          const m = document.createElement('div');
-          m.className = `warp-mouth warp-mouth-${side}`;
-          m.innerHTML = `
-            <svg viewBox="0 0 16 16" class="warp-mouth-svg" style="transform: rotate(${angle}deg)" aria-hidden="true">
-              <path d="M6 3 L11 8 L6 13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-          `;
-          cell.appendChild(m);
-        };
-        if (onWrapRow && c === 0) addMouth('l', 180);
-        if (onWrapRow && c === size - 1) addMouth('r', 0);
-        if (onWrapCol && r === 0) addMouth('t', -90);
-        if (onWrapCol && r === size - 1) addMouth('b', 90);
       }
 
       this.gridEl.appendChild(cell);
@@ -306,17 +279,10 @@ export class BoardView {
     this.setColorBlind(this.colorBlind);
   }
 
-  updatePawns(
-    pawns: PawnState[],
-    blockedIds: number[],
-    dir: Direction | null,
-    maxSlideCells = 1,
-    wrappedIds: number[] = []
-  ): void {
+  updatePawns(pawns: PawnState[], blockedIds: number[], dir: Direction | null, maxSlideCells = 1): void {
     if (!this.level) return;
     const size = this.level.size;
     const blockedSet = new Set(blockedIds);
-    const wrappedSet = new Set(wrappedIds);
     const slideMs = this.mode === 'ice' ? Math.min(270, 120 + maxSlideCells * 28) : 145;
     this.root.style.setProperty('--slide-ms', `${slideMs}ms`);
 
@@ -325,35 +291,10 @@ export class BoardView {
       if (!el) continue;
       const r = Math.floor(p.pos / size);
       const c = p.pos % size;
-      const seated = isGoalCellForColor(this.level, p.pos, p.color);
-      el.classList.toggle('is-seated', seated);
-
-      if (dir && wrappedSet.has(p.id)) {
-        // Snap across the wrapped edge without sliding backwards across the interior, then emerge from the tunnel mouth
-        el.style.transition = 'none';
-        el.style.setProperty('--col', String(c));
-        el.style.setProperty('--row', String(r));
-        void el.offsetWidth;
-        el.style.transition = '';
-        const disc = el.firstElementChild as HTMLElement | null;
-        if (disc) {
-          const [bx, by] = BUMP_OFFSET[dir];
-          const sx = -Math.sign(bx) * 42;
-          const sy = -Math.sign(by) * 42;
-          const scale = seated ? ' scale(0.92)' : '';
-          disc.animate(
-            [
-              { transform: `translate(${sx}%, ${sy}%) scale(0.76)`, opacity: 0.25 },
-              { transform: `translate(0px, 0px)${scale}`, opacity: 1 },
-            ],
-            { duration: 175, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
-          );
-        }
-        continue;
-      }
-
       el.style.setProperty('--col', String(c));
       el.style.setProperty('--row', String(r));
+      const seated = isGoalCellForColor(this.level, p.pos, p.color);
+      el.classList.toggle('is-seated', seated);
 
       if (dir && blockedSet.has(p.id)) {
         const disc = el.firstElementChild as HTMLElement | null;

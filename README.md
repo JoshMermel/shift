@@ -15,41 +15,32 @@ Swipe or use the keyboard to shift every unblocked dot in the same direction at 
 
 ## Inspiration & Credits
 
-SHIFT is an independent tribute to Nitako's discontinued Android game **Move: A Brain Shifting Puzzle** (`com.nitako.move`). All 3,600 campaign puzzles across 36 books and the on-the-fly generator are 100% original — built from scratch to capture the clean, tactile feel and crisp solution structure that made *Move* so memorable, organized into nine distinct biomes with bespoke synthesized Web Audio soundscapes and cross-biome duets.
+SHIFT is an independent tribute to Nitako's discontinued Android game **Move: A Brain Shifting Puzzle** (`com.nitako.move`). All 3,600 campaign puzzles across 36 books and the on-the-fly generator are 100% original — built from scratch to capture the clean, tactile feel and crisp solution structure that made *Move* so memorable, organized into eight distinct biomes with bespoke synthesized Web Audio soundscapes and cross-biome duets.
 
 ## Biomes & Features
 
-- **Caves (6 Books · 600 Puzzles — Marimba)** — Core 1-step movement where every unblocked dot moves **1 cell** together per swipe.
-  1. `3×3 · 1 Color`
-  2. `3×3 · 3 Colors`
-  3. `4×4 · 1 Color`
-  4. `4×4 · 4 Colors`
-  5. `5×5 · 1 Color`
-  6. `5×5 · 5 Colors`
-- **Ice (5 Core + 8 Crossovers — Piano + Xylophone)** — Every dot **slides as far as possible** until stopped by a wall, edge, or another dot.
-  - Core: `4×4 · 1 Color`, `4×4 · 4 Colors`, `5×5 · 1 Color`, `5×5 · 4 Colors`, `6×6 · 4 Colors`
-  - Crossovers: `5×5 · Frozen Dots` (Ice + Forest), `5×5 · Crumbling Ice` (Ice + Temple), `5×5 · Ice Neutral Dot` (Ice + Desert), `7×7 · Ice Drift` (Ice + Space), `5×5 · Warp Ice` (Ice + Space), `5×5 · Frozen Marsh` (Ice + Swamp), `5×5 · Riptide` (Ice + Tide Pool), `5×5 · Ice Quarry` (Ice + Mines)
-- **Forest (3 Core + 1 Crossover — Flute + Violin)** — 1-step movement with **Vines**: linked dots move together as one rigid piece.
+- **Caves (7 Books · 700 Puzzles — Marimba)** — Core 1-step movement where every unblocked dot shifts **1 cell** together per swipe (`3×3` through `5×5` plus `7×7 · 2 Dots`).
+- **Ice (6 Core + 6 Crossovers — Piano + Xylophone)** — Every dot **slides until blocked** by a wall, edge, or another dot.
+  - Core: `4×4 · 1 Color`, `4×4 · 4 Colors`, `5×5 · 1 Color`, `5×5 · 4 Colors`, `6×6 · 4 Colors`, `7×7 · 2 Dots`
+  - Crossovers: `5×5 · Frozen Dots` (Ice + Forest), `5×5 · Crumbling Ice` (Ice + Temple), `5×5 · Ice Neutral Dot` (Ice + Desert), `5×5 · Frozen Marsh` (Ice + Swamp), `5×5 · Riptide` (Ice + Tide Pool), `5×5 · Ice Quarry` (Ice + Mines)
+- **Forest (3 Core + 2 Crossovers — Flute + Violin)** — **Vines**: linked dots move together as one rigid piece.
   - Core: `4×4 · Vines`, `5×5 · Vines`, `5×5 · Double Vines`
-  - Crossover: `5×5 · Frozen Dots` (Ice + Forest)
-- **Temple (2 Core + 1 Crossover — Drums + Choir)** — 1-step movement with **Crumbling Bricks**: one-use masonry walls that stop a dot once, then shatter into open floor.
+  - Crossovers: `5×5 · Frozen Dots` (Ice + Forest), `5×5 · Overgrown Ruins` (Forest + Temple)
+- **Temple (2 Core + 3 Crossovers — Drums + Choir)** — **Crumbling Bricks**: one-use masonry walls that stop a dot once, then shatter into open floor.
   - Core: `4×4 · Crumbling Bricks`, `5×5 · Crumbling Bricks`
-  - Crossover: `5×5 · Crumbling Ice` (Ice + Temple)
-- **Desert (2 Core + 2 Crossovers — Plucked Harp + Hand Drum)** — **Neutral Dots (`○`)** that move with your colored dots and act as roving brakes with no goal of their own.
-  - Core: `4×4 · Neutral Dot`, `5×5 · Neutral Dot`
-  - Crossovers: `5×5 · Ice Neutral Dot` (Ice + Desert), `6×6 · Binary + Moon` (Space + Desert)
-- **Space (3 Core + 3 Crossovers — Glass Bell + Ethereal Pad)** — **Warp Lanes** (Pac-Man-style selective row/column wraparound tunnels) and wide `6×6`–`7×7` 2-dot boards.
-  - Core: `4×4 · Warp Lanes`, `5×5 · Warp Lanes`, `7×7 · 2 Dots`
-  - Crossovers: `6×6 · Binary + Moon` (Space + Desert), `7×7 · Ice Drift` (Ice + Space), `5×5 · Warp Ice` (Ice + Space)
-- **Swamp (2 Core + 1 Crossover — Woodblock + Bassoon)** — **Sinking Lily Pads**: walkable pads that sink into impassable water the moment a dot leaves them unoccupied — letting you build your own brakes mid-solve.
+  - Crossovers: `5×5 · Crumbling Ice` (Ice + Temple), `5×5 · Overgrown Ruins` (Forest + Temple), `5×5 · Dusty Ruins` (Desert + Temple)
+- **Desert (3 Core + 2 Crossovers — Plucked Harp + Hand Drum)** — **Neutral Dots (`○`)** that move with your colored dots as roving brakes with no goal of their own.
+  - Core: `4×4 · Neutral Dot`, `5×5 · Neutral Dot`, `6×6 · Binary + Moon`
+  - Crossovers: `5×5 · Ice Neutral Dot` (Ice + Desert), `5×5 · Dusty Ruins` (Desert + Temple)
+- **Swamp (2 Core + 1 Crossover — Woodblock + Bassoon)** — **Sinking Lily Pads**: walkable pads floating over water that sink into impassable water once left unoccupied.
   - Core: `4×4 · Lily Pads`, `5×5 · Lily Pads`
   - Crossover: `5×5 · Frozen Marsh` (Ice + Swamp)
-- **Tide Pool (2 Core + 1 Crossover — Steel Pan + Ocean Shimmer)** — **Water Currents**: directional chevron tiles that automatically drift any resting dot 1 cell after each move.
+- **Tide Pool (2 Core + 2 Crossovers — Steel Pan + Ocean Shimmer)** — **Water Currents**: directional chevron tiles that drift resting dots (and boulders!) 1 cell after each move.
   - Core: `4×4 · Currents`, `5×5 · Currents`
-  - Crossover: `5×5 · Riptide` (Ice + Tide Pool)
-- **Mines (2 Core + 1 Crossover — Bass Pizzicato + Stone Clack)** — **Pushable Boulders**: heavy stone blocks that act like walls unless a dot shoves them 1 cell into open space.
+  - Crossovers: `5×5 · Riptide` (Ice + Tide Pool), `5×5 · River Quarry` (Mines + Tide Pool)
+- **Mines (2 Core + 2 Crossovers — Bass Pizzicato + Stone Clack)** — **Pushable Boulders**: heavy stone blocks that act like walls unless a dot shoves them 1 cell into open space.
   - Core: `4×4 · Boulders`, `5×5 · Boulders`
-  - Crossover: `5×5 · Ice Quarry` (Ice + Mines)
+  - Crossovers: `5×5 · Ice Quarry` (Ice + Mines), `5×5 · River Quarry` (Mines + Tide Pool)
 - **Custom Puzzle Generator** — Generate fresh, exact-optimal puzzles on the fly in a background Web Worker. Choose movement physics (`Classic` / `Ice`), board size (`3×3`–`7×7`), colored dots (`1`–`5`), number of colors, neutral dots (`0`–`2`), and target solution length (`Short`, `Med`, `Long`, or an `Exact` move count).
 - **Live Exact Optimal Hints** — Built-in A\* (Classic) and exact BFS (Ice) solvers compute a genuinely optimal next move from *any* board state, even if you wander off-path.
 - **Hidden-Par Reward Tiers** — No forced move-limit game overs. Par stays hidden during play; on victory, you earn a tier and learn how many moves reach the next tier up:

@@ -3,7 +3,6 @@ import rawDesertCampaign from './data/desert_books.json';
 import rawForestCampaign from './data/forest_books.json';
 import rawIceCampaign from './data/ice_books.json';
 import rawMinesCampaign from './data/mines_books.json';
-import rawSpaceCampaign from './data/space_books.json';
 import rawSwampCampaign from './data/swamp_books.json';
 import rawTempleCampaign from './data/temple_books.json';
 import rawTidePoolCampaign from './data/tidepool_books.json';
@@ -49,7 +48,6 @@ const iceBooks: BookData[] = (rawIceCampaign as unknown as CampaignData).books;
 const forestBooks: BookData[] = (rawForestCampaign as unknown as CampaignData).books;
 const templeBooks: BookData[] = (rawTempleCampaign as unknown as CampaignData).books;
 const desertBooks: BookData[] = (rawDesertCampaign as unknown as CampaignData).books;
-const spaceBooks: BookData[] = (rawSpaceCampaign as unknown as CampaignData).books;
 const swampBooks: BookData[] = (rawSwampCampaign as unknown as CampaignData).books;
 const tidePoolBooks: BookData[] = (rawTidePoolCampaign as unknown as CampaignData).books;
 const minesBooks: BookData[] = (rawMinesCampaign as unknown as CampaignData).books;
@@ -59,7 +57,6 @@ const allBooks: BookData[] = [
   ...forestBooks,
   ...templeBooks,
   ...desertBooks,
-  ...spaceBooks,
   ...swampBooks,
   ...tidePoolBooks,
   ...minesBooks,
@@ -76,55 +73,49 @@ const BIOMES: readonly BiomeMeta[] = [
   {
     id: 'caves',
     name: 'Caves',
-    blurb: 'Core 1-step shift, 3×3 to 5×5',
+    blurb: 'All dots shift 1 step together',
     rule: 'All dots move 1 step together unless blocked.',
   },
   {
     id: 'ice',
     name: 'Ice',
-    blurb: 'Slide to walls & crossover mixes',
+    blurb: 'Dots slide until blocked',
     rule: 'Dots slide until blocked by a wall, edge, or another dot.',
   },
   {
     id: 'forest',
     name: 'Forest',
-    blurb: 'Vines, Double Vines, Frozen Dots',
+    blurb: 'Vine-linked dots move as one',
     rule: 'Vine-linked dots move together as one rigid piece.',
   },
   {
     id: 'temple',
     name: 'Temple',
-    blurb: 'Crumbling Bricks & Crumbling Ice',
+    blurb: 'Crumbling bricks shatter after one hit',
     rule: 'Crumbling bricks stop a dot once, then shatter.',
   },
   {
     id: 'desert',
     name: 'Desert',
-    blurb: 'Neutral ○ dots & crossovers',
+    blurb: 'Neutral ○ dots act as roving brakes',
     rule: 'Neutral ○ dots move with colored dots, with no goal of their own.',
-  },
-  {
-    id: 'space',
-    name: 'Space',
-    blurb: 'Warp Lanes & wide 6×6–7×7 grids',
-    rule: 'Open warp tunnels wrap across opposite edges; wide space grids test drift.',
   },
   {
     id: 'swamp',
     name: 'Swamp',
-    blurb: 'Sinking Lily Pads & Frozen Marsh',
+    blurb: 'Lily pads sink into water once left',
     rule: 'Lily pads sink into impassable water once left unoccupied.',
   },
   {
     id: 'tidepool',
     name: 'Tide Pool',
-    blurb: 'Water Currents & Riptide',
+    blurb: 'Currents drift resting dots 1 cell',
     rule: 'After each move, dots resting on a current drift 1 cell along its arrow.',
   },
   {
     id: 'mines',
     name: 'Mines',
-    blurb: 'Pushable Boulders & Ice Quarry',
+    blurb: 'Shove heavy boulders 1 cell',
     rule: 'Heavy boulders stay put like walls until a dot shoves them 1 cell.',
   },
 ];
@@ -377,7 +368,6 @@ class ShiftApp {
       '#/temple': 'temple',
       '#/volcano': 'temple',
       '#/desert': 'desert',
-      '#/space': 'space',
       '#/swamp': 'swamp',
       '#/tidepool': 'tidepool',
       '#/mines': 'mines',
@@ -768,14 +758,16 @@ class ShiftApp {
 
     if (!outcome.changed) {
       if (outcome.midPawns && outcome.driftedIds && outcome.driftedIds.length > 0) {
-        // Tide Pool upstream wash-back: show the dot stepping onto the opposing current and getting pushed right back
+        // Tide Pool upstream wash-back: show dot/boulder stepping onto the opposing current and getting pushed back
         this.boardView?.updatePawns(outcome.midPawns, outcome.blockedIds, dir, outcome.maxSlideCells);
+        if (outcome.midBoulders) this.boardView?.updateBoulders(outcome.midBoulders);
         sound.playDrift();
         haptics.blocked();
         const beatMs = ctx.mode === 'ice' ? Math.min(185, 100 + outcome.maxSlideCells * 20) : 120;
         this.driftTimer = window.setTimeout(() => {
           this.driftTimer = null;
           this.boardView?.updatePawns(pawns, [], null, 1);
+          if (outcome.midBoulders) this.boardView?.updateBoulders(boulders);
         }, beatMs);
         return;
       }
@@ -797,15 +789,20 @@ class ShiftApp {
     });
     this.historyIndex++;
 
-    // Tide Pool: two-beat swipe -> water current drift animation
+    // Tide Pool & River Quarry: two-beat swipe -> water current drift animation
     if (outcome.midPawns && outcome.driftedIds && outcome.driftedIds.length > 0) {
       const moveIdx = this.historyIndex - 1;
       this.boardView?.updatePawns(outcome.midPawns, outcome.blockedIds, dir, outcome.maxSlideCells);
+      if (outcome.midBoulders) this.boardView?.updateBoulders(outcome.midBoulders);
       sound.playMove(moveIdx, false, ctx.biomes);
+      if (outcome.pushedBoulders && outcome.pushedBoulders.length > 0) {
+        sound.playBoulderPush();
+      }
       const beatMs = ctx.mode === 'ice' ? Math.min(200, 105 + outcome.maxSlideCells * 22) : 135;
       this.driftTimer = window.setTimeout(() => {
         this.driftTimer = null;
         this.boardView?.updatePawns(outcome.nextPawns, [], null, 1);
+        if (outcome.nextBoulders) this.boardView?.updateBoulders(outcome.nextBoulders);
         if (!outcome.solved) {
           sound.playDrift();
           if (outcome.newlySeatedIds.length > 0) haptics.seated();
@@ -820,7 +817,7 @@ class ShiftApp {
       return;
     }
 
-    this.boardView?.updatePawns(outcome.nextPawns, outcome.blockedIds, dir, outcome.maxSlideCells, outcome.wrappedIds);
+    this.boardView?.updatePawns(outcome.nextPawns, outcome.blockedIds, dir, outcome.maxSlideCells);
     if (outcome.brokenCracked && outcome.brokenCracked.length > 0) {
       this.boardView?.updateCracked(nextCracked, outcome.brokenCracked);
     }
@@ -838,8 +835,6 @@ class ShiftApp {
         sound.playSink();
       } else if (outcome.pushedBoulders && outcome.pushedBoulders.length > 0) {
         sound.playBoulderPush();
-      } else if (outcome.wrappedIds && outcome.wrappedIds.length > 0) {
-        sound.playWarp();
       }
       this.completeSolve(ctx.level, ctx.mode, ctx.biomes);
     } else {
@@ -847,7 +842,8 @@ class ShiftApp {
       const shattered = Boolean(outcome.brokenCracked && outcome.brokenCracked.length > 0);
       const sunk = Boolean(outcome.sunkPads && outcome.sunkPads.length > 0);
       const pushed = Boolean(outcome.pushedBoulders && outcome.pushedBoulders.length > 0);
-      const wrapped = Boolean(outcome.wrappedIds && outcome.wrappedIds.length > 0);
+      // Always play the biome scale note so special SFX layer cleanly without interrupting the melody
+      sound.playMove(this.historyIndex - 1, newlySeated, ctx.biomes);
       if (shattered) {
         sound.playShatter();
         haptics.shatter();
@@ -857,12 +853,8 @@ class ShiftApp {
       } else if (pushed) {
         sound.playBoulderPush();
         haptics.seated();
-      } else if (wrapped) {
-        sound.playWarp();
-        if (newlySeated) haptics.seated();
-      } else {
-        sound.playMove(this.historyIndex - 1, newlySeated, ctx.biomes);
-        if (newlySeated) haptics.seated();
+      } else if (newlySeated) {
+        haptics.seated();
       }
       this.updatePlayHud();
     }
@@ -907,9 +899,9 @@ class ShiftApp {
     if (isSolved(ctx.level, this.currentPawns())) {
       this.completeSolve(ctx.level, ctx.mode, ctx.biomes);
     } else {
+      sound.playMove(this.historyIndex - 1, false, ctx.biomes);
       if (broken.length > 0) sound.playShatter();
       else if (sunk.length > 0) sound.playSink();
-      else sound.playMove(this.historyIndex - 1, false, ctx.biomes);
       this.updatePlayHud();
     }
   }
@@ -1884,10 +1876,13 @@ class ShiftApp {
       const hasPads = Boolean(level.pads && level.pads.length > 0);
       const hasCurrents = Boolean(level.currents && level.currents.length > 0);
       const hasBoulders = Boolean(level.boulders && level.boulders.length > 0);
-      const hasWarp = Boolean(
-        (level.wrapRows && level.wrapRows.length > 0) || (level.wrapCols && level.wrapCols.length > 0)
-      );
-      if (hasNeutral) {
+      if (hasLinks && hasCracked) {
+        ruleNote = 'Linked dots · bricks break on impact';
+      } else if (hasNeutral && hasCracked) {
+        ruleNote = '○ has no goal · bricks break on impact';
+      } else if (hasBoulders && hasCurrents) {
+        ruleNote = 'Push boulders · currents drift dots & boulders';
+      } else if (hasNeutral) {
         ruleNote = book.mode === 'ice' ? 'Dots slide · ○ has no goal' : '○ has no goal';
       } else if (hasLinks) {
         ruleNote = book.mode === 'ice' ? 'Dots slide · frozen pair moves as one' : 'Linked dots move as one';
@@ -1899,8 +1894,6 @@ class ShiftApp {
         ruleNote = book.mode === 'ice' ? 'Dots slide · currents drift 1 cell' : 'Currents drift resting dots 1 cell';
       } else if (hasBoulders) {
         ruleNote = book.mode === 'ice' ? 'Dots slide · shove boulders 1 cell' : 'Push boulders 1 cell into open space';
-      } else if (hasWarp) {
-        ruleNote = book.mode === 'ice' ? 'Dots slide through open warp edges' : 'Marked edge tunnels wrap around';
       } else if (book.mode === 'ice') {
         ruleNote = 'Dots slide to walls';
       }
