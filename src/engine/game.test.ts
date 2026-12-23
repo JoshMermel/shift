@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import rawCaves from '../data/books.json';
 import rawDesert from '../data/desert_books.json';
-import rawFactory from '../data/factory_books.json';
 import rawForest from '../data/forest_books.json';
 import rawIce from '../data/ice_books.json';
 import rawMines from '../data/mines_books.json';
@@ -23,7 +22,6 @@ const spaceCampaign = rawSpace as unknown as CampaignData;
 const swampCampaign = rawSwamp as unknown as CampaignData;
 const tidePoolCampaign = rawTidePool as unknown as CampaignData;
 const minesCampaign = rawMines as unknown as CampaignData;
-const factoryCampaign = rawFactory as unknown as CampaignData;
 
 const allBooks: BookData[] = [
   ...cavesCampaign.books,
@@ -35,21 +33,19 @@ const allBooks: BookData[] = [
   ...swampCampaign.books,
   ...tidePoolCampaign.books,
   ...minesCampaign.books,
-  ...factoryCampaign.books,
 ];
 
-describe('SHIFT 10-biome campaign integrity (36 books · 3,600 levels)', () => {
-  it('contains 36 unique-ID books across 10 biomes with 100 levels each (3,600 total)', () => {
+describe('SHIFT 9-biome campaign integrity (36 books · 3,600 levels)', () => {
+  it('contains 36 unique-ID books across 9 biomes with 100 levels each (3,600 total)', () => {
     expect(cavesCampaign.books).toHaveLength(6);
     expect(iceCampaign.books).toHaveLength(13);
     expect(forestCampaign.books).toHaveLength(3);
     expect(templeCampaign.books).toHaveLength(2);
     expect(desertCampaign.books).toHaveLength(2);
-    expect(spaceCampaign.books).toHaveLength(2);
+    expect(spaceCampaign.books).toHaveLength(4);
     expect(swampCampaign.books).toHaveLength(2);
     expect(tidePoolCampaign.books).toHaveLength(2);
     expect(minesCampaign.books).toHaveLength(2);
-    expect(factoryCampaign.books).toHaveLength(2);
     expect(allBooks).toHaveLength(36);
 
     const seenIds = new Set<number>();
@@ -70,19 +66,17 @@ describe('SHIFT 10-biome campaign integrity (36 books · 3,600 levels)', () => {
         let cracked = lv.cracked ? lv.cracked.slice() : [];
         let pads = lv.pads ? lv.pads.slice() : [];
         let boulders = lv.boulders ? lv.boulders.slice() : [];
-        let gateOpen = false;
         expect(isSolved(lv, pawns)).toBe(false);
         expect(lv.solution.length).toBe(lv.opt);
 
         for (let i = 0; i < lv.solution.length; i++) {
           const dir = lv.solution[i] as Direction;
-          const out = stepLevel(lv, pawns, dir, book.mode, cracked, pads, boulders, gateOpen);
+          const out = stepLevel(lv, pawns, dir, book.mode, cracked, pads, boulders);
           expect(out.changed).toBe(true);
           pawns = out.nextPawns;
           cracked = out.nextCracked ?? cracked;
           pads = out.nextPads ?? pads;
           boulders = out.nextBoulders ?? boulders;
-          gateOpen = out.nextGateOpen ?? gateOpen;
           if (i < lv.solution.length - 1) {
             expect(out.solved).toBe(false);
           } else {
@@ -104,57 +98,49 @@ describe('SHIFT 10-biome campaign integrity (36 books · 3,600 levels)', () => {
     }
   });
 
-  it('live optimal hint solver solves off-path states across all 36 books (including Mines Boulders & Factory Switches)', () => {
+  it('live optimal hint solver solves off-path states across all 36 books (including Space Warp Lanes & Warp Ice)', () => {
     for (const book of allBooks) {
       const lv = book.levels[20];
       let pawns = createInitialPawns(lv);
       let cracked = lv.cracked ? lv.cracked.slice() : [];
       let pads = lv.pads ? lv.pads.slice() : [];
       let boulders = lv.boulders ? lv.boulders.slice() : [];
-      let gateOpen = false;
       const optFirst = lv.solution[0] as Direction;
       const altDirs = (['U', 'D', 'L', 'R'] as Direction[]).filter((d) => d !== optFirst);
       let movedOffPath = false;
       for (const alt of altDirs) {
-        const res = stepLevel(lv, pawns, alt, book.mode, cracked, pads, boulders, gateOpen);
+        const res = stepLevel(lv, pawns, alt, book.mode, cracked, pads, boulders);
         if (!res.changed) continue;
         const candCracked = res.nextCracked ?? cracked;
         const candPads = res.nextPads ?? pads;
         const candBoulders = res.nextBoulders ?? boulders;
-        const candGate = res.nextGateOpen ?? gateOpen;
-        if (
-          computeOptimalHint(lv, res.nextPawns, book.mode, 120000, candCracked, candPads, candBoulders, candGate) !==
-          null
-        ) {
+        if (computeOptimalHint(lv, res.nextPawns, book.mode, 120000, candCracked, candPads, candBoulders) !== null) {
           pawns = res.nextPawns;
           cracked = candCracked;
           pads = candPads;
           boulders = candBoulders;
-          gateOpen = candGate;
           movedOffPath = true;
           break;
         }
       }
       if (!movedOffPath) {
-        const res = stepLevel(lv, pawns, optFirst, book.mode, cracked, pads, boulders, gateOpen);
+        const res = stepLevel(lv, pawns, optFirst, book.mode, cracked, pads, boulders);
         pawns = res.nextPawns;
         cracked = res.nextCracked ?? cracked;
         pads = res.nextPads ?? pads;
         boulders = res.nextBoulders ?? boulders;
-        gateOpen = res.nextGateOpen ?? gateOpen;
       }
       let steps = 0;
       const limit = lv.opt + 8;
       while (!isSolved(lv, pawns) && steps < limit) {
-        const hint = computeOptimalHint(lv, pawns, book.mode, 120000, cracked, pads, boulders, gateOpen);
+        const hint = computeOptimalHint(lv, pawns, book.mode, 120000, cracked, pads, boulders);
         expect(hint, `book ${book.id} (${book.name}) step ${steps}`).not.toBeNull();
-        const res = stepLevel(lv, pawns, hint!, book.mode, cracked, pads, boulders, gateOpen);
+        const res = stepLevel(lv, pawns, hint!, book.mode, cracked, pads, boulders);
         expect(res.changed).toBe(true);
         pawns = res.nextPawns;
         cracked = res.nextCracked ?? cracked;
         pads = res.nextPads ?? pads;
         boulders = res.nextBoulders ?? boulders;
-        gateOpen = res.nextGateOpen ?? gateOpen;
         steps++;
       }
       expect(isSolved(lv, pawns)).toBe(true);

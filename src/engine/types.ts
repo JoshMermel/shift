@@ -9,8 +9,7 @@ export type Biome =
   | 'space'
   | 'swamp'
   | 'tidepool'
-  | 'mines'
-  | 'factory';
+  | 'mines';
 
 export interface LevelData {
   id: number;
@@ -26,10 +25,10 @@ export interface LevelData {
   currents?: [number, Direction][];
   /** Optional pushable stone boulders (Mines: act as walls unless shoved 1 cell by a dot) */
   boulders?: number[];
-  /** Optional toggle switch tiles (Factory: landing on one flips all gates if no dot is inside a gate) */
-  switches?: number[];
-  /** Optional mechanical gate tiles (Factory: start closed as walls, toggle open/closed via switches) */
-  gates?: number[];
+  /** Optional Pac-Man wraparound row indices (Space Warp Lanes: left/right edges connect on these rows) */
+  wrapRows?: number[];
+  /** Optional Pac-Man wraparound column indices (Space Warp Lanes: top/bottom edges connect on these columns) */
+  wrapCols?: number[];
   /** Each entry is [colorIndex, cellIndex]; colorIndex -1 = neutral dot */
   pawns: [number, number][];
   /** Each entry is [colorIndex, cellIndex] */
@@ -86,10 +85,8 @@ export interface StepOutcome {
   nextBoulders?: number[];
   /** Indices of boulders shoved during this move */
   pushedBoulders?: number[];
-  /** Updated Factory gate state (true = open, false = closed) */
-  nextGateOpen?: boolean;
-  /** Whether Factory gates flipped on this move */
-  gateToggled?: boolean;
+  /** Pawn IDs that wrapped across a Space Warp Lane tunnel edge during this move */
+  wrappedIds?: number[];
 }
 
 /**

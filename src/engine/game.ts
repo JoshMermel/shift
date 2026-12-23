@@ -155,6 +155,128 @@ function stepLevelLinked(
   };
 }
 
+function stepLevelWarp(
+  level: LevelData,
+  pawns: PawnState[],
+  dir: Direction,
+  mode: GameMode
+): StepOutcome {
+  const size = level.size;
+  const nCells = size * size;
+  const [dr, dc] = DIR_DELTA[dir];
+  const walls = new Uint8Array(nCells);
+  for (const w of level.walls) walls[w] = 1;
+  const wrapRowSet = new Set(level.wrapRows ?? []);
+  const wrapColSet = new Set(level.wrapCols ?? []);
+
+  const nPawns = pawns.length;
+  const pos = pawns.map((p) => p.pos);
+  const slid = new Int16Array(nPawns);
+  const wrappedFlags = new Uint8Array(nPawns);
+  const maxTicks = mode === 'ice' ? size * 2 : 1;
+
+  for (let tick = 0; tick < maxTicks; tick++) {
+    const target = new Array<number>(nPawns);
+    const canMove = new Uint8Array(nPawns);
+    const stepWrap = new Uint8Array(nPawns);
+
+    for (let i = 0; i < nPawns; i++) {
+      if (mode === 'ice' && slid[i] >= size) {
+        target[i] = pos[i];
+        continue;
+      }
+      const r = Math.floor(pos[i] / size);
+      const c = pos[i] % size;
+      let nr = r + dr;
+      let nc = c + dc;
+      let w = false;
+      if (nc < 0 || nc >= size) {
+        if (wrapRowSet.has(r)) {
+          nc = (nc + size) % size;
+          w = true;
+        } else {
+          target[i] = pos[i];
+          continue;
+        }
+      }
+      if (nr < 0 || nr >= size) {
+        if (wrapColSet.has(c)) {
+          nr = (nr + size) % size;
+          w = true;
+        } else {
+          target[i] = pos[i];
+          continue;
+        }
+      }
+      const np = nr * size + nc;
+      if (walls[np]) {
+        target[i] = pos[i];
+      } else {
+        target[i] = np;
+        canMove[i] = 1;
+        stepWrap[i] = w ? 1 : 0;
+      }
+    }
+
+    let loopChanged = true;
+    while (loopChanged) {
+      loopChanged = false;
+      const statOcc = new Uint8Array(nCells);
+      for (let i = 0; i < nPawns; i++) {
+        if (!canMove[i]) statOcc[pos[i]] = 1;
+      }
+      for (let i = 0; i < nPawns; i++) {
+        if (canMove[i] && statOcc[target[i]]) {
+          canMove[i] = 0;
+          loopChanged = true;
+        }
+      }
+    }
+
+    let anyMoved = false;
+    for (let i = 0; i < nPawns; i++) {
+      if (canMove[i]) {
+        pos[i] = target[i];
+        slid[i]++;
+        anyMoved = true;
+        if (stepWrap[i]) wrappedFlags[i] = 1;
+      }
+    }
+    if (!anyMoved) break;
+  }
+
+  const nextPawns: PawnState[] = pawns.map((p, i) => ({ ...p, pos: pos[i] }));
+  const movedIds: number[] = [];
+  const blockedIds: number[] = [];
+  const newlySeatedIds: number[] = [];
+  const wrappedIds: number[] = [];
+  let maxSlideCells = 0;
+
+  for (let i = 0; i < nPawns; i++) {
+    if (slid[i] > 0) {
+      movedIds.push(pawns[i].id);
+      if (slid[i] > maxSlideCells) maxSlideCells = slid[i];
+      if (wrappedFlags[i]) wrappedIds.push(pawns[i].id);
+      if (isGoalCellForColor(level, pos[i], pawns[i].color)) {
+        newlySeatedIds.push(pawns[i].id);
+      }
+    } else {
+      blockedIds.push(pawns[i].id);
+    }
+  }
+
+  return {
+    changed: movedIds.length > 0,
+    nextPawns,
+    movedIds,
+    blockedIds,
+    newlySeatedIds,
+    maxSlideCells,
+    solved: isSolved(level, nextPawns),
+    wrappedIds: wrappedIds.length > 0 ? wrappedIds : undefined,
+  };
+}
+
 export function stepLevel(
   level: LevelData,
   pawns: PawnState[],
@@ -162,11 +284,13 @@ export function stepLevel(
   mode: GameMode = 'classic',
   intactCracked?: number[],
   intactPads?: number[],
-  boulders?: number[],
-  gateOpen = false
+  boulders?: number[]
 ): StepOutcome {
   if (level.links && level.links.length > 0) {
     return stepLevelLinked(level, pawns, dir, mode);
+  }
+  if ((level.wrapRows && level.wrapRows.length > 0) || (level.wrapCols && level.wrapCols.length > 0)) {
+    return stepLevelWarp(level, pawns, dir, mode);
   }
   const size = level.size;
   const [dr, dc] = DIR_DELTA[dir];
@@ -188,13 +312,6 @@ export function stepLevel(
   const hasBoulders = Boolean(level.boulders && level.boulders.length > 0);
   const curBoulders = hasBoulders ? (boulders ?? level.boulders ?? []).slice() : [];
   const boulderMoved = hasBoulders ? new Array<boolean>(curBoulders.length).fill(false) : [];
-
-  const hasFactory = Boolean(level.gates && level.gates.length > 0);
-  const switchSet = hasFactory && level.switches ? new Set(level.switches) : null;
-  const gateSet = hasFactory && level.gates ? new Set(level.gates) : null;
-  if (hasFactory && !gateOpen && level.gates) {
-    for (const g of level.gates) wallSet.add(g);
-  }
 
   // Process pawns front-to-back along movement direction so chains resolve simultaneously.
   const order = pawns
@@ -404,24 +521,6 @@ export function stepLevel(
     }
   }
 
-  // Factory: toggle gates if any dot landed on a switch and no dot stands in a gate
-  let nextGateOpen: boolean | undefined;
-  let gateToggled = false;
-  if (hasFactory && switchSet && gateSet) {
-    let hitSwitch = false;
-    let dotInGate = false;
-    for (let i = 0; i < swipePawns.length; i++) {
-      if (swipePawns[i].pos !== pawns[i].pos && switchSet.has(swipePawns[i].pos)) hitSwitch = true;
-      if (gateSet.has(swipePawns[i].pos)) dotInGate = true;
-    }
-    if (hitSwitch && !dotInGate) {
-      nextGateOpen = !gateOpen;
-      gateToggled = true;
-    } else {
-      nextGateOpen = gateOpen;
-    }
-  }
-
   const pushedBoulders = hasBoulders
     ? boulderMoved.reduce<number[]>((acc, moved, i) => {
         if (moved) acc.push(i);
@@ -441,8 +540,7 @@ export function stepLevel(
     changed:
       movedIds.length > 0 ||
       (brokenCracked !== undefined && brokenCracked.length > 0) ||
-      (sunkPads !== undefined && sunkPads.length > 0) ||
-      gateToggled,
+      (sunkPads !== undefined && sunkPads.length > 0),
     nextPawns: swipePawns,
     movedIds,
     blockedIds,
@@ -455,8 +553,6 @@ export function stepLevel(
     nextPads,
     nextBoulders: hasBoulders ? curBoulders : undefined,
     pushedBoulders: pushedBoulders && pushedBoulders.length > 0 ? pushedBoulders : undefined,
-    nextGateOpen,
-    gateToggled: gateToggled || undefined,
   };
 }
 
@@ -1596,14 +1692,12 @@ function computeBouldersHint(
 }
 
 /**
- * Exact solver for Factory / Cryo Lab levels with toggle switches and gates.
- * Packs P pawns (5 bits each) + 1 bit gateOpen.
+ * Exact BFS solver for Space Warp Lanes & Warp Ice (selective Pac-Man row/col wraparound).
  */
-function computeFactoryHint(
+function computeWarpHint(
   level: LevelData,
   currentPawns: PawnState[],
   mode: GameMode,
-  curGateOpen: boolean,
   maxNodes: number
 ): Direction | null {
   const size = level.size;
@@ -1611,149 +1705,120 @@ function computeFactoryHint(
   const nPawns = currentPawns.length;
   const bits = 5;
   const cellMask = (1 << bits) - 1;
-  const pawnMask = (1 << (bits * nPawns)) - 1;
-  const shiftG = bits * nPawns;
 
   const walls = new Uint8Array(nCells);
   for (const w of level.walls) walls[w] = 1;
-  const isSwitch = new Uint8Array(nCells);
-  for (const s of level.switches ?? []) isSwitch[s] = 1;
-  const isGate = new Uint8Array(nCells);
-  for (const g of level.gates ?? []) isGate[g] = 1;
+  const wrapRow = new Uint8Array(size);
+  for (const r of level.wrapRows ?? []) wrapRow[r] = 1;
+  const wrapCol = new Uint8Array(size);
+  for (const c of level.wrapCols ?? []) wrapCol[c] = 1;
 
   const startArr = currentPawns.map((p) => p.pos);
   const goalByColor = new Map<number, number>();
   for (const [col, gpos] of level.goals) goalByColor.set(col, gpos);
   const goalArr = currentPawns.map((p) => goalByColor.get(p.color) ?? 0);
 
-  let startKey = (curGateOpen ? 1 : 0) << shiftG;
-  let goalPawnsKey = 0;
+  let startKey = 0;
+  let goalKey = 0;
   for (let i = 0; i < nPawns; i++) {
     startKey |= startArr[i] << (bits * i);
-    goalPawnsKey |= goalArr[i] << (bits * i);
+    goalKey |= goalArr[i] << (bits * i);
   }
-  if ((startKey & pawnMask) === goalPawnsKey) return null;
+  if (startKey === goalKey) return null;
 
-  const occ = new Uint8Array(nCells);
-  const order = new Array<number>(nPawns);
   const uArr = new Array<number>(nPawns);
-  const vArr = new Array<number>(nPawns);
-  const nxt = new Array<number>(nPawns);
+  const pos = new Array<number>(nPawns);
+  const target = new Array<number>(nPawns);
+  const canMove = new Uint8Array(nPawns);
+  const slid = new Int16Array(nPawns);
+  const statOcc = new Uint8Array(nCells);
+  const maxTicks = mode === 'ice' ? size * 2 : 1;
 
-  const unpackPos = (key: number, out: number[]): void => {
-    for (let i = 0; i < nPawns; i++) out[i] = (key >>> (bits * i)) & cellMask;
-  };
-
-  const stepPacked = (key: number, arr: number[], dir: Direction): number => {
+  const stepPacked = (arr: number[], dir: Direction): number => {
     const [dr, dc] = DIR_DELTA[dir];
-    const gOpen = (key >>> shiftG) & 1;
-    sortOrderInPlace(order, arr, size, dr, dc);
-    occ.fill(0);
-    let hitSwitch = false;
-    let dotInGate = false;
-    for (let k = 0; k < nPawns; k++) {
-      const i = order[k];
-      let r = Math.floor(arr[i] / size);
-      let c = arr[i] % size;
-      if (mode === 'ice') {
-        while (true) {
-          const nr = r + dr;
-          const nc = c + dc;
-          if (nr < 0 || nr >= size || nc < 0 || nc >= size) break;
-          const np = nr * size + nc;
-          if (walls[np] || (!gOpen && isGate[np]) || occ[np]) break;
-          r = nr;
-          c = nc;
+    for (let i = 0; i < nPawns; i++) {
+      pos[i] = arr[i];
+      slid[i] = 0;
+    }
+    for (let tick = 0; tick < maxTicks; tick++) {
+      canMove.fill(0);
+      for (let i = 0; i < nPawns; i++) {
+        if (mode === 'ice' && slid[i] >= size) {
+          target[i] = pos[i];
+          continue;
         }
-      } else {
-        const nr = r + dr;
-        const nc = c + dc;
-        if (nr >= 0 && nr < size && nc >= 0 && nc < size) {
-          const np = nr * size + nc;
-          if (!walls[np] && (gOpen || !isGate[np]) && !occ[np]) {
-            r = nr;
-            c = nc;
+        const r = Math.floor(pos[i] / size);
+        const c = pos[i] % size;
+        let nr = r + dr;
+        let nc = c + dc;
+        if (nc < 0 || nc >= size) {
+          if (wrapRow[r]) nc = (nc + size) % size;
+          else {
+            target[i] = pos[i];
+            continue;
+          }
+        }
+        if (nr < 0 || nr >= size) {
+          if (wrapCol[c]) nr = (nr + size) % size;
+          else {
+            target[i] = pos[i];
+            continue;
+          }
+        }
+        const np = nr * size + nc;
+        if (walls[np]) {
+          target[i] = pos[i];
+        } else {
+          target[i] = np;
+          canMove[i] = 1;
+        }
+      }
+
+      let changed = true;
+      while (changed) {
+        changed = false;
+        statOcc.fill(0);
+        for (let i = 0; i < nPawns; i++) if (!canMove[i]) statOcc[pos[i]] = 1;
+        for (let i = 0; i < nPawns; i++) {
+          if (canMove[i] && statOcc[target[i]]) {
+            canMove[i] = 0;
+            changed = true;
           }
         }
       }
-      const fp = r * size + c;
-      occ[fp] = 1;
-      nxt[i] = fp;
-      if (fp !== arr[i] && isSwitch[fp]) hitSwitch = true;
-      if (isGate[fp]) dotInGate = true;
+
+      let anyMoved = false;
+      for (let i = 0; i < nPawns; i++) {
+        if (canMove[i]) {
+          pos[i] = target[i];
+          slid[i]++;
+          anyMoved = true;
+        }
+      }
+      if (!anyMoved) break;
     }
-    const nextOpen = hitSwitch && !dotInGate ? gOpen ^ 1 : gOpen;
-    let res = nextOpen << shiftG;
-    for (let i = 0; i < nPawns; i++) res |= nxt[i] << (bits * i);
+
+    let res = 0;
+    for (let i = 0; i < nPawns; i++) res |= pos[i] << (bits * i);
     return res;
   };
 
-  if (mode === 'ice') {
-    const firstDir = new Map<number, Direction>();
-    const visited = new Set<number>([startKey]);
-    const queue: number[] = [startKey];
-    let qh = 0;
-    while (qh < queue.length && visited.size < maxNodes) {
-      const u = queue[qh++];
-      unpackPos(u, uArr);
-      const pFirst = firstDir.get(u);
-      for (const dir of ALL_DIRECTIONS) {
-        const v = stepPacked(u, uArr, dir);
-        if (v === u || visited.has(v)) continue;
-        const fd = pFirst ?? dir;
-        if ((v & pawnMask) === goalPawnsKey) return fd;
-        visited.add(v);
-        firstDir.set(v, fd);
-        queue.push(v);
-      }
-    }
-    return null;
-  }
-
-  const gridDist = getGridDist(level);
-  const heuristic = (arr: number[]): number => {
-    let h = 0;
-    for (let i = 0; i < nPawns; i++) {
-      const d = gridDist[arr[i] * nCells + goalArr[i]];
-      if (d > h) h = d;
-    }
-    return h;
-  };
-
-  const maxF = 48;
-  const buckets: number[][] = Array.from({ length: maxF + 1 }, () => []);
-  const gDist = new Map<number, number>([[startKey, 0]]);
   const firstDir = new Map<number, Direction>();
-
-  const h0 = heuristic(startArr);
-  if (h0 > maxF) return null;
-  buckets[h0].push(startKey);
-
-  let expanded = 0;
-  for (let f = h0; f <= maxF; f++) {
-    const bucket = buckets[f];
-    for (let bi = 0; bi < bucket.length; bi++) {
-      const u = bucket[bi];
-      const g = gDist.get(u)!;
-      unpackPos(u, uArr);
-      if (g + heuristic(uArr) > f) continue;
-      if ((u & pawnMask) === goalPawnsKey) return firstDir.get(u) ?? null;
-      if (++expanded > maxNodes) return null;
-      for (const dir of ALL_DIRECTIONS) {
-        const v = stepPacked(u, uArr, dir);
-        if (v === u) continue;
-        const ng = g + 1;
-        const prev = gDist.get(v);
-        if (prev === undefined || ng < prev) {
-          unpackPos(v, vArr);
-          const nf = ng + heuristic(vArr);
-          if (nf <= maxF) {
-            gDist.set(v, ng);
-            firstDir.set(v, g === 0 ? dir : firstDir.get(u)!);
-            buckets[nf].push(v);
-          }
-        }
-      }
+  const visited = new Set<number>([startKey]);
+  const queue: number[] = [startKey];
+  let qh = 0;
+  while (qh < queue.length && visited.size < maxNodes) {
+    const u = queue[qh++];
+    for (let i = 0; i < nPawns; i++) uArr[i] = (u >>> (bits * i)) & cellMask;
+    const pFirst = firstDir.get(u);
+    for (const dir of ALL_DIRECTIONS) {
+      const v = stepPacked(uArr, dir);
+      if (v === u || visited.has(v)) continue;
+      const fd = pFirst ?? dir;
+      if (v === goalKey) return fd;
+      visited.add(v);
+      firstDir.set(v, fd);
+      queue.push(v);
     }
   }
   return null;
@@ -1761,7 +1826,7 @@ function computeFactoryHint(
 
 /**
  * Fast exact solver from ANY live board state so the Hint button always gives
- * a genuinely optimal next move across all 10 biomes and crossovers.
+ * a genuinely optimal next move across all 9 biomes and crossovers.
  */
 export function computeOptimalHint(
   level: LevelData,
@@ -1770,12 +1835,14 @@ export function computeOptimalHint(
   maxNodes = 80000,
   intactCracked?: number[],
   intactPads?: number[],
-  boulders?: number[],
-  gateOpen = false
+  boulders?: number[]
 ): Direction | null {
   if (isSolved(level, currentPawns)) return null;
   if (level.links && level.links.length > 0) {
     return computeLinkedHint(level, currentPawns, mode, maxNodes);
+  }
+  if ((level.wrapRows && level.wrapRows.length > 0) || (level.wrapCols && level.wrapCols.length > 0)) {
+    return computeWarpHint(level, currentPawns, mode, maxNodes);
   }
   if (level.cracked && level.cracked.length > 0) {
     const remaining = intactCracked ?? level.cracked;
@@ -1793,9 +1860,6 @@ export function computeOptimalHint(
   if (level.boulders && level.boulders.length > 0) {
     const cur = boulders ?? level.boulders;
     return computeBouldersHint(level, currentPawns, mode, cur, maxNodes);
-  }
-  if (level.gates && level.gates.length > 0) {
-    return computeFactoryHint(level, currentPawns, mode, gateOpen, maxNodes);
   }
   if (mode === 'ice') {
     return computeIceHint(level, currentPawns, maxNodes);
