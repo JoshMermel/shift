@@ -303,7 +303,7 @@ class ShiftApp {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       if (
         e.target instanceof Element &&
-        e.target.closest('button, input, select, textarea, a, .modal-backdrop, [data-win-overlay]')
+        e.target.closest('button, input, select, textarea, a, .topbar, .nav-bar, .modal-backdrop, [data-win-overlay]')
       ) {
         return;
       }
@@ -1261,8 +1261,10 @@ class ShiftApp {
         </section>
 
         <main class="stage-wrap">
-          <div class="board-mount" data-board-mount></div>
-          <div class="win-overlay" data-win-overlay aria-hidden="true" inert></div>
+          <div class="board-frame">
+            <div class="board-mount" data-board-mount></div>
+            <div class="win-overlay" data-win-overlay aria-hidden="true" inert></div>
+          </div>
         </main>
 
         <footer class="controls-bar">
