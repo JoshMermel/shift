@@ -10,6 +10,7 @@ import {
 } from './data/biomes';
 import { sound } from './engine/audio';
 import { computeOptimalHintDetailed, createInitialPawns, isSolved, stepLevel } from './engine/game';
+import { planMoveRender } from './engine/movePlan';
 import { customBiomesForParams, generateCustomLevel, normalizeCustomParams } from './engine/generator';
 import type { GeneratorRequest, GeneratorResponse } from './engine/generator.worker';
 import { haptics } from './engine/haptics';
@@ -645,32 +646,41 @@ class ShiftApp {
     const cracked = this.currentCracked();
     const pads = this.currentPads();
     const boulders = this.currentBoulders();
-    if (hadPendingDrift) {
-      this.boardView?.updatePawns(pawns, [], null, 1);
-      if (ctx.level.boulders && ctx.level.boulders.length > 0) {
-        this.boardView?.updateBoulders(boulders);
+    const hasBoulders = Boolean(ctx.level.boulders && ctx.level.boulders.length > 0);
+    const outcome = stepLevel(ctx.level, pawns, dir, ctx.mode, cracked, pads, boulders);
+    const renderPlan = planMoveRender({
+      hadPendingDrift,
+      prevPawns: pawns,
+      prevBoulders: boulders,
+      hasBoulders,
+      outcome,
+    });
+    if (renderPlan.flushBeforeMove) {
+      this.boardView?.updatePawns(renderPlan.flushBeforeMove.pawns, [], null, 1);
+      if (renderPlan.flushBeforeMove.boulders) {
+        this.boardView?.updateBoulders(renderPlan.flushBeforeMove.boulders);
       }
     }
-    const outcome = stepLevel(ctx.level, pawns, dir, ctx.mode, cracked, pads, boulders);
     this.boardView?.clearHint();
 
     if (!outcome.changed) {
-      if (outcome.midPawns && outcome.driftedIds && outcome.driftedIds.length > 0) {
-        this.boardView?.updatePawns(outcome.midPawns, outcome.blockedIds, dir, outcome.maxSlideCells);
-        if (outcome.midBoulders) this.boardView?.updateBoulders(outcome.midBoulders);
+      if (renderPlan.deferred) {
+        const deferred = renderPlan.deferred;
+        this.boardView?.updatePawns(renderPlan.immediate.pawns, outcome.blockedIds, dir, outcome.maxSlideCells);
+        if (renderPlan.immediate.boulders) this.boardView?.updateBoulders(renderPlan.immediate.boulders);
         sound.playDrift(ctx.biomes);
         haptics.blocked();
         const beatMs = ctx.mode === 'ice' ? Math.min(185, 100 + outcome.maxSlideCells * 20) : 120;
         this.driftTimer = window.setTimeout(() => {
           this.driftTimer = null;
-          this.boardView?.updatePawns(pawns, [], null, 1);
-          if (outcome.midBoulders) this.boardView?.updateBoulders(boulders);
+          this.boardView?.updatePawns(deferred.pawns, [], null, 1);
+          if (deferred.boulders) this.boardView?.updateBoulders(deferred.boulders);
         }, beatMs);
         return;
       }
       sound.playBlocked(ctx.biomes);
       haptics.blocked();
-      this.boardView?.updatePawns(pawns, outcome.blockedIds, dir, 0);
+      this.boardView?.updatePawns(renderPlan.immediate.pawns, outcome.blockedIds, dir, 0);
       return;
     }
 
@@ -681,17 +691,18 @@ class ShiftApp {
     this.history.push({ pawns: outcome.nextPawns, cracked: nextCracked, pads: nextPads, boulders: nextBoulders });
     this.historyIndex++;
 
-    if (outcome.midPawns && outcome.driftedIds && outcome.driftedIds.length > 0) {
+    if (renderPlan.deferred) {
+      const deferred = renderPlan.deferred;
       const moveIdx = this.historyIndex - 1;
-      this.boardView?.updatePawns(outcome.midPawns, outcome.blockedIds, dir, outcome.maxSlideCells);
-      if (outcome.midBoulders) this.boardView?.updateBoulders(outcome.midBoulders);
+      this.boardView?.updatePawns(renderPlan.immediate.pawns, outcome.blockedIds, dir, outcome.maxSlideCells);
+      if (renderPlan.immediate.boulders) this.boardView?.updateBoulders(renderPlan.immediate.boulders);
       sound.playMove(moveIdx, false, ctx.biomes);
       if (outcome.pushedBoulders && outcome.pushedBoulders.length > 0) sound.playBoulderPush();
       const beatMs = ctx.mode === 'ice' ? Math.min(200, 105 + outcome.maxSlideCells * 22) : 135;
       this.driftTimer = window.setTimeout(() => {
         this.driftTimer = null;
-        this.boardView?.updatePawns(outcome.nextPawns, [], null, 1);
-        if (outcome.nextBoulders) this.boardView?.updateBoulders(outcome.nextBoulders);
+        this.boardView?.updatePawns(deferred.pawns, [], null, 1);
+        if (deferred.boulders) this.boardView?.updateBoulders(deferred.boulders);
         if (!outcome.solved) {
           sound.playDrift(ctx.biomes);
           if (outcome.newlySeatedIds.length > 0) haptics.seated();
@@ -703,15 +714,15 @@ class ShiftApp {
       return;
     }
 
-    this.boardView?.updatePawns(outcome.nextPawns, outcome.blockedIds, dir, outcome.maxSlideCells);
+    this.boardView?.updatePawns(renderPlan.immediate.pawns, outcome.blockedIds, dir, outcome.maxSlideCells);
     if (outcome.brokenCracked && outcome.brokenCracked.length > 0) {
       this.boardView?.updateCracked(nextCracked, outcome.brokenCracked);
     }
     if (outcome.sunkPads && outcome.sunkPads.length > 0) {
       this.boardView?.updatePads(nextPads, outcome.sunkPads);
     }
-    if (ctx.level.boulders && ctx.level.boulders.length > 0) {
-      this.boardView?.updateBoulders(nextBoulders);
+    if (renderPlan.immediate.boulders) {
+      this.boardView?.updateBoulders(renderPlan.immediate.boulders);
     }
 
     if (outcome.solved) {
@@ -795,6 +806,7 @@ class ShiftApp {
   private restart(): void {
     const ctx = this.activePlayContext();
     if (!ctx) return;
+    const wasWinOpen = this.winOverlayOpen;
     this.clearWinTimer();
     this.clearDriftTimer();
     this.history = [this.initialSnapshot(ctx.level)];
@@ -809,6 +821,7 @@ class ShiftApp {
     this.boardView?.updatePads(this.currentPads());
     this.boardView?.updateBoulders(this.currentBoulders());
     this.updatePlayHud();
+    if (wasWinOpen) this.focusPlaySurface();
   }
 
   private triggerHint(): void {
@@ -1315,7 +1328,7 @@ class ShiftApp {
 
         <main class="stage-wrap">
           <div class="board-frame">
-            <div class="board-mount" data-board-mount></div>
+            <div class="board-mount" data-board-mount tabindex="-1"></div>
             <div class="win-overlay" data-win-overlay aria-hidden="true" inert></div>
           </div>
         </main>
@@ -1439,11 +1452,23 @@ class ShiftApp {
     if (hintBtn) hintBtn.disabled = this.solvedThisRun;
   }
 
+  private focusPlaySurface(preferUndo = false): void {
+    if (preferUndo) {
+      const undoBtn = this.root.querySelector<HTMLButtonElement>('[data-ctrl="undo"]');
+      if (undoBtn && !undoBtn.disabled) {
+        undoBtn.focus();
+        return;
+      }
+    }
+    this.root.querySelector<HTMLElement>('[data-board-mount]')?.focus();
+  }
+
   private dismissWinOverlay(): void {
     this.clearWinTimer();
     this.winOverlayOpen = false;
     this.hideWinOverlay();
     this.updatePlayHud();
+    this.focusPlaySurface(true);
   }
 
   private showWinOverlay(): void {

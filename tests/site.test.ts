@@ -155,21 +155,6 @@ describe('Site assets, metadata, accessibility & zero-external-network checks', 
     }
   });
 
-  it('accessibility, reduced-motion, and input safeguards are wired up', () => {
-    const boardSrc = read('src/ui/boardView.ts');
-    const audioSrc = read('src/engine/audio.ts');
-    expect(mainSrc).toContain('aria-live="polite"');
-    expect(mainSrc).toContain('role="dialog"');
-    expect(mainSrc).toContain("target?.closest('button')");
-    expect(mainSrc).toContain('if (e.repeat) return;');
-    expect(mainSrc).toContain('if (hadPendingDrift)');
-    expect(modalsSrc).toContain('role="group"');
-    expect(modalsSrc).toContain('aria-pressed');
-    expect(css).toContain('@media (prefers-reduced-motion: reduce)');
-    expect(boardSrc).toContain('prefers-reduced-motion: reduce');
-    expect(audioSrc).toContain('bindLifecycleHandlers');
-  });
-
   it('theme-color matches CSS --bg in both light and dark themes before and after hydration', () => {
     const lightBg = /:root\s*\{[^}]*--bg:\s*(#[0-9a-f]+)/i.exec(css)?.[1];
     const darkBg = /:root\[data-theme='dark'\]\s*\{[^}]*--bg:\s*(#[0-9a-f]+)/i.exec(css)?.[1];

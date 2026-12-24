@@ -8,6 +8,7 @@ import rawSwamp from '../data/swamp_books.json';
 import rawTemple from '../data/temple_books.json';
 import rawTidePool from '../data/tidepool_books.json';
 import { computeOptimalHint, computeOptimalHintDetailed, createInitialPawns, isSolved, stepLevel } from './game';
+import { planMoveRender } from './movePlan';
 import { generateCustomLevel, normalizeCustomParams } from './generator';
 import { evaluateTier, getThresholds, nextTierPrompt } from './scoring';
 import type { BookData, CampaignData, CustomGenParams, Direction } from './types';
@@ -519,19 +520,44 @@ describe('Temple & Crumbling Bricks optimal hints after shattering a brick', () 
     }
   });
 
-  it('Book 804 Lv 9 rapid D then U moves boulder onto cell 22 via current drift', () => {
+  it('Book 804 Lv 9 rapid D then U flushes interrupted drift and keeps boulder drawn at cell 22', () => {
     const book = allBooks.find((b) => b.id === 804)!;
     const lv = book.levels[8]; // level 9
     expect(lv.id).toBe(9);
     const p0 = createInitialPawns(lv);
     const b0 = lv.boulders!.slice();
+
+    // Move 1 (D): schedules a currents drift timer that lands the boulder at out1.nextBoulders
     const out1 = stepLevel(lv, p0, 'D', book.mode, [], [], b0);
     expect(out1.changed).toBe(true);
-    expect(out1.midBoulders).toBeDefined();
-    expect(out1.nextBoulders).toBeDefined();
+    const plan1 = planMoveRender({
+      hadPendingDrift: false,
+      prevPawns: p0,
+      prevBoulders: b0,
+      hasBoulders: true,
+      outcome: out1,
+    });
+    expect(plan1.deferred).toBeDefined();
+    expect(plan1.immediate.boulders).toEqual(out1.midBoulders);
+    expect(plan1.deferred!.boulders).toEqual(out1.nextBoulders);
+
+    // Move 2 (U) arrives 30ms later while Move 1's drift timer is still pending (hadPendingDrift = true).
+    // Even though Move 2 does not push the boulder, the render plan must flush Move 1's final boulder
+    // cell AND explicitly sync immediate.boulders to cell 22.
     const out2 = stepLevel(lv, out1.nextPawns, 'U', book.mode, [], [], out1.nextBoulders!);
     expect(out2.changed).toBe(true);
+    expect(out2.pushedBoulders).toBeUndefined();
     expect(out2.nextBoulders).toEqual([22]);
+
+    const plan2 = planMoveRender({
+      hadPendingDrift: true,
+      prevPawns: out1.nextPawns,
+      prevBoulders: out1.nextBoulders!,
+      hasBoulders: true,
+      outcome: out2,
+    });
+    expect(plan2.flushBeforeMove?.boulders).toEqual(out1.nextBoulders);
+    expect(plan2.immediate.boulders).toEqual([22]);
   });
 });
 

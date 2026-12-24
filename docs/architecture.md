@@ -76,8 +76,22 @@ LevelData + live state (pawns, cracked, pads, boulders)
 
 ## 4. C++ Campaign Generators (`tools/`)
 
-Campaign books are generated offline by compiled C++17 exact-BFS search tools in `tools/` (`gen_packs.cpp`, `gen_ice_packs.cpp`, `gen_new_books.cpp`, `gen_linked_books.cpp`, `gen_biome_books.cpp`, `gen_expansion_books.cpp`, `gen_swamp_tidepool.cpp`, `gen_mines_factory.cpp`, `gen_hybrids.cpp`). Every generated puzzle is checked for exact optimal length, low optimal-path multiplicity, non-trivial depth over Manhattan distance, and gimmick-specific quality gates (e.g., double ablation for Desert Neutral `○` dots; zero starting dots on Swamp lily pads). Compiled binaries (`tools/gen_*`) are gitignored; compile any generator locally with:
+Campaign books are generated offline by compiled C++17 exact-BFS search tools in `tools/`. Every generated puzzle is checked for exact optimal length (strictly within `completedDepth`), low optimal-path multiplicity, non-trivial depth over Manhattan distance, and gimmick-specific quality gates (e.g., double ablation for Desert Neutral `○` dots; zero starting dots on Swamp lily pads). Compiled binaries (`tools/gen_*`) are gitignored; compile and run any generator locally with:
 
 ```bash
 clang++ -O3 -std=c++17 tools/<generator>.cpp -o tools/<generator> && ./tools/<generator>
 ```
+
+Each generator writes or updates its target campaign JSON under `src/data/` (formatted one level object per line matching `CampaignData` in `src/engine/types.ts`):
+
+| Generator | Target `src/data/*.json` output |
+| --- | --- |
+| `gen_packs.cpp`, `gen_new_books.cpp` | `src/data/books.json` (Caves) & `src/data/desert_books.json` |
+| `gen_ice_packs.cpp` | `src/data/ice_books.json` (Ice) |
+| `gen_linked_books.cpp` | `src/data/forest_books.json` (Forest) |
+| `gen_biome_books.cpp`, `gen_expansion_books.cpp` | `src/data/temple_books.json`, `src/data/desert_books.json`, `src/data/forest_books.json` |
+| `gen_swamp_tidepool.cpp` | `src/data/swamp_books.json`, `src/data/tidepool_books.json` |
+| `gen_mines_factory.cpp` | `src/data/mines_books.json` |
+| `gen_hybrids.cpp` | Hybrid crossover books (`304`, `402`, `804`) & Intro books (`901–908`) |
+
+After regenerating any book, run `npm run check` to verify exact `opt` minimality, 8-symmetry dihedral uniqueness, and content hashes across all 3,800 levels.

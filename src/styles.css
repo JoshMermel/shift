@@ -338,13 +338,14 @@ h1 {
 .board-frame {
   position: relative;
   width: 100%;
-  max-width: 440px;
+  max-width: min(440px, calc(100dvh - 216px));
   touch-action: none;
 }
 
 .board-mount {
   width: 100%;
   touch-action: none;
+  outline: none;
 }
 
 .board-shell {
@@ -1698,6 +1699,12 @@ h1 {
   }
   .shell-play .ctrl-btn {
     padding: 9px 6px;
+  }
+  .board-frame {
+    max-width: min(440px, calc(100dvh - 196px));
+  }
+  .hud-bar {
+    padding: 5px 2px;
   }
 }
 

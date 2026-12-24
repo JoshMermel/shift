@@ -244,10 +244,10 @@ class SoundEngine {
 
   /** Ice: Bright xylophone wooden attack + singing piano body */
   private playIceNote(hz: number, startOffset: number, duration = 0.28, vol = 1): void {
-    this.tone(hz * 3, startOffset, 0.055, 0.024 * vol, 'sine', 0.003);
-    this.tone(hz * 4.02, startOffset, 0.032, 0.014 * vol, 'triangle', 0.003);
-    this.tone(hz, startOffset, duration, 0.088 * vol, 'sine', 0.005);
-    this.tone(hz * 2, startOffset, duration * 0.55, 0.024 * vol, 'triangle', 0.005);
+    this.tone(hz * 3, startOffset, 0.055, 0.025 * vol, 'sine', 0.003);
+    this.tone(hz * 4.02, startOffset, 0.032, 0.015 * vol, 'triangle', 0.003);
+    this.tone(hz, startOffset, duration, 0.094 * vol, 'sine', 0.005);
+    this.tone(hz * 2, startOffset, duration * 0.55, 0.025 * vol, 'triangle', 0.005);
   }
 
   /** Forest: Airy flute note with gentle breath transient + subtle vibrato */
@@ -269,7 +269,7 @@ class SoundEngine {
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.095 * vol, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.11 * vol, now + 0.03);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     osc.connect(gain);
@@ -279,8 +279,8 @@ class SoundEngine {
     osc.stop(now + duration + 0.02);
     lfo.stop(now + duration + 0.02);
 
-    this.tone(hz * 2, startOffset, duration * 0.7, 0.016 * vol, 'sine', 0.032);
-    this.noiseBurst(startOffset, 0.04, Math.min(3200, hz * 2.5), 3.0, 0.016 * vol);
+    this.tone(hz * 2, startOffset, duration * 0.7, 0.019 * vol, 'sine', 0.032);
+    this.noiseBurst(startOffset, 0.04, Math.min(3200, hz * 2.5), 3.0, 0.018 * vol);
   }
 
   /** Forest: Warm bowed violin swell */
@@ -330,7 +330,7 @@ class SoundEngine {
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.125 * vol, now + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.115 * vol, now + 0.005);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     osc.connect(gain);
@@ -346,7 +346,7 @@ class SoundEngine {
 
     const bodyGain = ctx.createGain();
     bodyGain.gain.setValueAtTime(0.0001, now);
-    bodyGain.gain.exponentialRampToValueAtTime(0.048 * vol, now + 0.004);
+    bodyGain.gain.exponentialRampToValueAtTime(0.044 * vol, now + 0.004);
     bodyGain.gain.exponentialRampToValueAtTime(0.0001, now + Math.min(0.095, duration * 0.65));
 
     bodyOsc.connect(bodyGain);
@@ -354,7 +354,7 @@ class SoundEngine {
     bodyOsc.start(now);
     bodyOsc.stop(now + Math.min(0.11, duration * 0.7) + 0.02);
 
-    this.noiseBurst(startOffset, 0.026, 950, 1.4, 0.04 * vol);
+    this.noiseBurst(startOffset, 0.026, 950, 1.4, 0.036 * vol);
   }
 
   /** Temple: Resonant formant-filtered cathedral choir voice ("Ahh") */
@@ -393,7 +393,7 @@ class SoundEngine {
     }
   }
 
-  /** Desert: Warm plucked oud / harp string (swept lowpass pluck + gentle wood resonance) */
+  /** Desert: Warm plucked oud / harp string (equalized RMS to match sustained biomes) */
   private playOudPluck(hz: number, startOffset: number, duration = 0.28, vol = 1): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -406,12 +406,12 @@ class SoundEngine {
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.setValueAtTime(hz * 6.5, now);
-    filter.frequency.exponentialRampToValueAtTime(Math.max(320, hz * 1.4), now + Math.min(0.18, duration * 0.7));
+    filter.frequency.exponentialRampToValueAtTime(Math.max(340, hz * 1.6), now + Math.min(0.22, duration * 0.78));
     filter.Q.setValueAtTime(1.2, now);
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.092 * vol, now + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.145 * vol, now + 0.005);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     osc.connect(filter);
@@ -420,29 +420,29 @@ class SoundEngine {
     osc.start(now);
     osc.stop(now + duration + 0.02);
 
-    this.tone(hz, startOffset, duration * 0.9, 0.042 * vol, 'triangle', 0.004);
+    this.tone(hz, startOffset, duration * 0.92, 0.078 * vol, 'triangle', 0.004);
   }
 
-  /** Swamp: Hollow wooden kalimba / frog knock + warm reedy body (normalized to match other biomes) */
-  private playSwampWood(hz: number, startOffset: number, duration = 0.23, vol = 1): void {
-    this.tone(hz, startOffset, duration, 0.115 * vol, 'triangle', 0.005);
-    this.tone(hz * 2, startOffset, 0.06, 0.032 * vol, 'sine', 0.003);
-    this.noiseBurst(startOffset, 0.02, Math.min(1800, hz * 3.2), 3.0, 0.026 * vol);
+  /** Swamp: Hollow wooden kalimba / frog knock + warm reedy body (equalized RMS) */
+  private playSwampWood(hz: number, startOffset: number, duration = 0.24, vol = 1): void {
+    this.tone(hz, startOffset, duration, 0.165 * vol, 'triangle', 0.005);
+    this.tone(hz * 2, startOffset, 0.07, 0.048 * vol, 'sine', 0.003);
+    this.noiseBurst(startOffset, 0.02, Math.min(1800, hz * 3.2), 3.0, 0.036 * vol);
   }
 
-  /** Tide Pool: Bright tropical steel pan / kalimba chime with warm harmonic bloom */
+  /** Tide Pool: Bright tropical steel pan / kalimba chime (trimmed slightly to match biome median) */
   private playSteelPan(hz: number, startOffset: number, duration = 0.3, vol = 1): void {
-    this.tone(hz, startOffset, duration, 0.092 * vol, 'sine', 0.004);
-    this.tone(hz * 2, startOffset, duration * 0.72, 0.034 * vol, 'sine', 0.005);
-    this.tone(hz * 3.01, startOffset, duration * 0.25, 0.016 * vol, 'triangle', 0.003);
+    this.tone(hz, startOffset, duration, 0.08 * vol, 'sine', 0.004);
+    this.tone(hz * 2, startOffset, duration * 0.72, 0.03 * vol, 'sine', 0.005);
+    this.tone(hz * 3.01, startOffset, duration * 0.25, 0.014 * vol, 'triangle', 0.003);
   }
 
-  /** Mines: Warm earthy bass pizzicato + crisp mid overtone & pickaxe stone clack */
-  private playMinesPluck(hz: number, startOffset: number, duration = 0.23, vol = 1): void {
-    this.tone(hz, startOffset, duration, 0.11 * vol, 'triangle', 0.004);
-    this.tone(hz * 2, startOffset, 0.095, 0.036 * vol, 'triangle', 0.003);
-    this.tone(hz * 3, startOffset, 0.045, 0.016 * vol, 'sine', 0.003);
-    this.noiseBurst(startOffset, 0.022, 1300, 2.0, 0.03 * vol);
+  /** Mines: Warm earthy bass pizzicato + crisp mid overtone & pickaxe stone clack (equalized RMS) */
+  private playMinesPluck(hz: number, startOffset: number, duration = 0.24, vol = 1): void {
+    this.tone(hz, startOffset, duration, 0.135 * vol, 'triangle', 0.004);
+    this.tone(hz * 2, startOffset, 0.1, 0.044 * vol, 'triangle', 0.003);
+    this.tone(hz * 3, startOffset, 0.05, 0.02 * vol, 'sine', 0.003);
+    this.noiseBurst(startOffset, 0.022, 1300, 2.0, 0.035 * vol);
   }
 
   private normalizeBiomes(biomes: Biome | Biome[]): Biome[] {
