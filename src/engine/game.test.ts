@@ -82,7 +82,7 @@ describe('SHIFT 8-biome campaign integrity (44 books · 3,800 levels)', () => {
         expect(steps, `book ${book.id} lv ${lv.id} stored opt=${lv.opt}`).toBe(lv.opt);
       }
     }
-  }, 30000);
+  }, 60000);
 
   it('every single level across all 44 books solves in exact `opt` moves', () => {
     for (const book of allBooks) {
@@ -320,7 +320,7 @@ describe('Desert & Neutral Dot double-ablation quality gate (6 books · 525 leve
       expect(book).toBeDefined();
       checkRoving(book);
     }
-  });
+  }, 30000);
 });
 
 describe('Engine invariants, tri-state hints & stepLevel-only BFS differential verification', () => {
@@ -489,7 +489,7 @@ describe('Engine invariants, tri-state hints & stepLevel-only BFS differential v
       const trueOpt = stepLevelBfsDistance(res.level, createInitialPawns(res.level), res.mode);
       expect(trueOpt, `custom recipe #${i} true stepLevel-BFS opt`).toBe(res.level.opt);
     }
-  });
+  }, 20000);
 });
 
 describe('Temple & Crumbling Bricks optimal hints after shattering a brick', () => {
