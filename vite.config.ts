@@ -110,6 +110,9 @@ export default defineConfig({
           if (id.includes('/src/data/books.json') || id.includes('/src/data/ice_books.json')) {
             return 'data-core';
           }
+          if (id.includes('/src/data/lunar_books.json') || id.includes('/src/data/hive_books.json')) {
+            return 'data-expansion';
+          }
           if (id.includes('/src/data/')) {
             return 'data-biomes';
           }

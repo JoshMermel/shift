@@ -16,9 +16,10 @@ export function maxTotalPawnsForSize(size: number): number {
 }
 
 export function maxTotalPawnsForParams(
-  params: Pick<CustomGenParams, 'size' | 'vines' | 'cracked' | 'pads' | 'currents' | 'boulder'>
+  params: Pick<CustomGenParams, 'size' | 'vines' | 'cracked' | 'pads' | 'currents' | 'boulder' | 'crowded'>
 ): number {
   const size = Math.max(3, Math.min(7, Math.round(params.size)));
+  if (params.crowded) return 2;
   if (size <= 3) return 4;
   const bits = size <= 5 ? 5 : 6;
   const extraBits = params.boulder ? bits : params.cracked || params.pads ? 3 : 0;
@@ -29,7 +30,14 @@ export function maxTotalPawnsForParams(
 
 export function customBiomesForParams(params: CustomGenParams): Biome[] {
   const list: Biome[] = [];
+  if (params.crowded) {
+    list.push('hive');
+    if (params.mode === 'ice') list.push('ice');
+    else if (params.mode === 'lunar') list.push('lunar');
+    return list;
+  }
   if (params.mode === 'ice') list.push('ice');
+  else if (params.mode === 'lunar') list.push('lunar');
   if (params.boulder) list.push('mines');
   if (params.currents) list.push('tidepool');
   if (params.pads) list.push('swamp');
@@ -40,20 +48,22 @@ export function customBiomesForParams(params: CustomGenParams): Biome[] {
 }
 
 export function normalizeCustomParams(raw: CustomGenParams): CustomGenParams {
-  const mode: GameMode = raw.mode === 'ice' ? 'ice' : 'classic';
+  const mode: GameMode = raw.mode === 'ice' ? 'ice' : raw.mode === 'lunar' ? 'lunar' : 'classic';
   const size = Math.max(3, Math.min(7, Math.round(raw.size)));
 
-  let vines = size >= 4 && Boolean(raw.vines);
-  let cracked = size >= 4 && Boolean(raw.cracked);
-  let pads = size >= 4 && Boolean(raw.pads);
-  let currents = size >= 4 && Boolean(raw.currents);
-  let boulder = size >= 4 && Boolean(raw.boulder);
+  let crowded = size >= 4 && size <= 5 && Boolean(raw.crowded);
+  let vines = !crowded && size >= 4 && Boolean(raw.vines);
+  let cracked = !crowded && size >= 4 && Boolean(raw.cracked);
+  let pads = !crowded && size >= 4 && Boolean(raw.pads);
+  let currents = !crowded && size >= 4 && Boolean(raw.currents);
+  let boulder = !crowded && size >= 4 && Boolean(raw.boulder);
 
   // Enforce gimmick compatibility families:
   // - Family A: Vines + Bricks (Overgrown Ruins)
   // - Family B: Lily Pads (standalone)
   // - Family C: Currents + Boulder (River Quarry)
-  // All families combine freely with Ice and Neutral ○ dots.
+  // - Family D: Crowded Hive (standalone, 4x4-5x5, 1-2 colored dots)
+  // All families combine freely with Classic, Lunar, and Ice.
   if (boulder || currents) {
     pads = false;
     vines = false;
@@ -63,11 +73,11 @@ export function normalizeCustomParams(raw: CustomGenParams): CustomGenParams {
     cracked = false;
   }
 
-  const maxTotal = maxTotalPawnsForParams({ size, vines, cracked, pads, currents, boulder });
+  const maxTotal = maxTotalPawnsForParams({ size, vines, cracked, pads, currents, boulder, crowded });
   const minPawns = vines ? 2 : 1;
   const numPawns = Math.max(minPawns, Math.min(Math.min(5, maxTotal), Math.round(raw.numPawns)));
   const numColors = Math.max(1, Math.min(Math.min(5, numPawns), Math.round(raw.numColors)));
-  const maxNeutral = Math.min(2, Math.max(0, maxTotal - numPawns));
+  const maxNeutral = crowded ? 0 : Math.min(2, Math.max(0, maxTotal - numPawns));
   const numNeutral = Math.max(0, Math.min(maxNeutral, Math.round(raw.numNeutral)));
   const lengthPreset =
     raw.lengthPreset === 'short' ||
@@ -90,6 +100,7 @@ export function normalizeCustomParams(raw: CustomGenParams): CustomGenParams {
     pads,
     currents,
     boulder,
+    crowded,
   };
 }
 
@@ -196,12 +207,13 @@ function stepStateArr(
   const [dr, dc] = DIR_DELTA[dirIdx];
   sortOrderInPlace(order, arr, size, dr, dc);
   occ.fill(0);
-  if (mode === 'ice') {
+  if (mode === 'ice' || mode === 'lunar') {
+    const stepCap = mode === 'lunar' ? 2 : size;
     for (let k = 0; k < nPawns; k++) {
       const i = order[k];
       let r = Math.floor(arr[i] / size);
       let c = arr[i] % size;
-      while (true) {
+      for (let step = 0; step < stepCap; step++) {
         const nr = r + dr;
         const nc = c + dc;
         if (nr < 0 || nr >= size || nc < 0 || nc >= size) break;
@@ -713,7 +725,7 @@ function generateGimmickLevel(
         for (let u = 1; u < nUnits; u++) posBuf[u + 1] = uSlots[u];
         for (let u = 0; u < nUnits; u++) nxtSlots[u] = uSlots[u];
 
-        const maxTicks = mode === 'ice' ? size - 1 : 1;
+        const maxTicks = mode === 'ice' ? size - 1 : mode === 'lunar' ? 2 : 1;
         for (let tick = 0; tick < maxTicks; tick++) {
           canMoveUnit.fill(1);
           // Unit 0: linked pair [0, 1]
@@ -805,8 +817,9 @@ function generateGimmickLevel(
           const i = order[k];
           let r = Math.floor(uSlots[i] / size);
           let c = uSlots[i] % size;
-          if (mode === 'ice') {
-            while (true) {
+          if (mode === 'ice' || mode === 'lunar') {
+            const stepCap = mode === 'lunar' ? 2 : size;
+            for (let step = 0; step < stepCap; step++) {
               const nr = r + dr;
               const nc = c + dc;
               if (nr < 0 || nr >= size || nc < 0 || nc >= size) break;
@@ -850,8 +863,9 @@ function generateGimmickLevel(
           const i = order[k];
           let r = Math.floor(uSlots[i] / size);
           let c = uSlots[i] % size;
-          if (mode === 'ice') {
-            while (true) {
+          if (mode === 'ice' || mode === 'lunar') {
+            const stepCap = mode === 'lunar' ? 2 : size;
+            for (let step = 0; step < stepCap; step++) {
               const nr = r + dr;
               const nc = c + dc;
               if (nr < 0 || nr >= size || nc < 0 || nc >= size) break;
@@ -900,8 +914,9 @@ function generateGimmickLevel(
         const i = order[k];
         let r = Math.floor(uSlots[i] / size);
         let c = uSlots[i] % size;
-        if (mode === 'ice') {
-          while (true) {
+        if (mode === 'ice' || mode === 'lunar') {
+          const stepCap = mode === 'lunar' ? 2 : size;
+          for (let step = 0; step < stepCap; step++) {
             const nr = r + dr;
             const nc = c + dc;
             if (nr < 0 || nr >= size || nc < 0 || nc >= size) break;
@@ -1291,6 +1306,315 @@ function generateGimmickLevel(
   };
 }
 
+function isCrankySolution(sol: string): boolean {
+  const n = sol.length;
+  for (let p = 2; p <= 6; p++) {
+    for (let i = 0; i + 2 * p <= n; i++) {
+      if (sol.slice(i, i + p) === sol.slice(i + p, i + 2 * p)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Complement-packing BFS generator for crowded Hive boards (4x4-5x5, 1-2 colored
+ * dots, 1-3 empty gaps, remaining non-wall cells packed with neutral ○ dots).
+ * Supports Classic, Ice, and Lunar movement modes.
+ */
+function generateCrowdedLevel(
+  params: CustomGenParams,
+  options?: { seed?: number; timeBudgetMs?: number; minAcceptableOpt?: number }
+): CustomGenResult {
+  const t0 = performance.now();
+  const [targetMin, targetMax] = getTargetLengthRange(params);
+  const minAcceptableOpt = options?.minAcceptableOpt ?? 3;
+  const { mode, size, numPawns, numColors } = params;
+  const nCells = size * size;
+  const bits = 5;
+  const cellMask = 31;
+  const colorMask = (1 << (bits * numPawns)) - 1;
+  const { colors, coloredGroups } = buildPawnColorLayout(numPawns, numColors, 0);
+  const seed = options?.seed ?? ((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0);
+  const rng = createRng(seed);
+  const timeBudgetMs = options?.timeBudgetMs ?? 900;
+  const maxStep = mode === 'ice' ? size : mode === 'lunar' ? 2 : 1;
+
+  const packState = (cArr: number[], eArr: number[], nEmpty: number): number => {
+    const ct = cArr.slice();
+    for (const [l, r] of coloredGroups) {
+      for (let i = l + 1; i < r; i++) {
+        const v = ct[i];
+        let j = i - 1;
+        while (j >= l && ct[j] > v) {
+          ct[j + 1] = ct[j];
+          j--;
+        }
+        ct[j + 1] = v;
+      }
+    }
+    const et = eArr.slice(0, nEmpty);
+    for (let i = 1; i < nEmpty; i++) {
+      const v = et[i];
+      let j = i - 1;
+      while (j >= 0 && et[j] > v) {
+        et[j + 1] = et[j];
+        j--;
+      }
+      et[j + 1] = v;
+    }
+    let key = 0;
+    for (let i = 0; i < numPawns; i++) key |= ct[i] << (bits * i);
+    for (let i = 0; i < nEmpty; i++) key |= et[i] << (bits * (numPawns + i));
+    return key;
+  };
+
+  let best: {
+    level: LevelData;
+    opt: number;
+    inRange: boolean;
+    distFromRange: number;
+    score: number;
+  } | null = null;
+  let attempts = 0;
+  const cellBuf = new Int8Array(nCells);
+  const lineBuf = new Int8Array(size);
+  const nextC = new Array<number>(numPawns);
+  const nextE = new Array<number>(4);
+
+  const cellsOrder = Array.from({ length: nCells }, (_, i) => i);
+
+  while (attempts < 400 && (attempts < 8 || performance.now() - t0 < timeBudgetMs)) {
+    if (best && best.inRange && best.score >= 25 && attempts >= 18) break;
+    attempts++;
+
+    for (let i = nCells - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      const tmp = cellsOrder[i];
+      cellsOrder[i] = cellsOrder[j];
+      cellsOrder[j] = tmp;
+    }
+
+    const nEmpty =
+      mode === 'lunar'
+        ? 3
+        : mode === 'ice'
+          ? rng() < 0.55
+            ? 2
+            : 3
+          : size === 4
+            ? randInt(rng, 1, 3)
+            : 2;
+    const nWalls =
+      size === 4
+        ? mode === 'classic' && nEmpty === 2 && rng() < 0.35
+          ? 0
+          : 2
+        : 4;
+
+    const walls = new Uint8Array(nCells);
+    for (let i = 0; i < nWalls; i++) walls[cellsOrder[i]] = 1;
+    const cpos = cellsOrder.slice(nWalls, nWalls + numPawns);
+    const epos = cellsOrder.slice(nWalls + numPawns, nWalls + numPawns + nEmpty);
+
+    const processLine = (r0: number, c0: number, sr: number, sc: number) => {
+      let len = 0;
+      let r = r0;
+      let c = c0;
+      while (r >= 0 && r < size && c >= 0 && c < size) {
+        lineBuf[len++] = r * size + c;
+        r += sr;
+        c += sc;
+      }
+      let i = 0;
+      while (i < len) {
+        if (cellBuf[lineBuf[i]] === -2) {
+          i++;
+          continue;
+        }
+        const s = i;
+        while (i < len && cellBuf[lineBuf[i]] !== -2) i++;
+        const e = i;
+        if (maxStep >= size) {
+          let w = s;
+          for (let k = s; k < e; k++) {
+            const tok = cellBuf[lineBuf[k]];
+            if (tok !== -1) {
+              cellBuf[lineBuf[k]] = -1;
+              cellBuf[lineBuf[w++]] = tok;
+            }
+          }
+        } else {
+          for (let step = 0; step < maxStep; step++) {
+            for (let k = s + 1; k < e; k++) {
+              if (cellBuf[lineBuf[k]] !== -1 && cellBuf[lineBuf[k - 1]] === -1) {
+                cellBuf[lineBuf[k - 1]] = cellBuf[lineBuf[k]];
+                cellBuf[lineBuf[k]] = -1;
+              }
+            }
+          }
+        }
+      }
+    };
+
+    const stepKey = (key: number, dirIdx: number): number => {
+      for (let i = 0; i < nCells; i++) cellBuf[i] = walls[i] ? -2 : 99;
+      for (let i = 0; i < nEmpty; i++) cellBuf[(key >>> (bits * (numPawns + i))) & cellMask] = -1;
+      for (let i = 0; i < numPawns; i++) cellBuf[(key >>> (bits * i)) & cellMask] = i;
+
+      if (dirIdx === 0) for (let c = 0; c < size; c++) processLine(0, c, 1, 0);
+      else if (dirIdx === 1) for (let c = 0; c < size; c++) processLine(size - 1, c, -1, 0);
+      else if (dirIdx === 2) for (let r = 0; r < size; r++) processLine(r, 0, 0, 1);
+      else for (let r = 0; r < size; r++) processLine(r, size - 1, 0, -1);
+
+      let ek = 0;
+      for (let i = 0; i < nCells; i++) {
+        const tok = cellBuf[i];
+        if (tok === -1) nextE[ek++] = i;
+        else if (tok >= 0 && tok < numPawns) nextC[tok] = i;
+      }
+      return packState(nextC, nextE, nEmpty);
+    };
+
+    const startKey = packState(cpos, epos, nEmpty);
+    const dist = new Map<number, number>([[startKey, 0]]);
+    const ways = new Map<number, number>([[startKey, 1]]);
+    const parent = new Map<number, number>();
+    const pdir = new Map<number, number>();
+    const q: number[] = [startKey];
+    let qh = 0;
+    const maxDepth = Math.min(24, targetMax + 3);
+    const maxNodes = 22000;
+    let completedDepth = -1;
+    let hitCap = false;
+
+    while (qh < q.length) {
+      const u = q[qh++];
+      const d = dist.get(u)!;
+      if (d >= maxDepth) {
+        completedDepth = maxDepth;
+        break;
+      }
+      if (dist.size >= maxNodes) {
+        hitCap = true;
+        break;
+      }
+      const wu = ways.get(u)!;
+      for (let dirIdx = 0; dirIdx < 4; dirIdx++) {
+        const v = stepKey(u, dirIdx);
+        if (v === u) continue;
+        const prev = dist.get(v);
+        if (prev === undefined) {
+          dist.set(v, d + 1);
+          ways.set(v, wu);
+          parent.set(v, u);
+          pdir.set(v, dirIdx);
+          q.push(v);
+        } else if (prev === d + 1) {
+          ways.set(v, Math.min(999, ways.get(v)! + wu));
+        }
+      }
+      if (qh === q.length || dist.get(q[qh])! > d) completedDepth = d;
+    }
+    if (!hitCap && completedDepth < maxDepth) {
+      completedDepth = q.length > 0 ? dist.get(q[q.length - 1])! : 0;
+    }
+
+    const minD = new Map<number, number>();
+    const totW = new Map<number, number>();
+    const repByColor = new Map<number, number>();
+    for (const [k, d] of dist.entries()) {
+      if (d > completedDepth) continue;
+      const ck = k & colorMask;
+      const prev = minD.get(ck);
+      if (prev === undefined || d < prev) {
+        minD.set(ck, d);
+        totW.set(ck, ways.get(k)!);
+        repByColor.set(ck, k);
+      } else if (d === prev) {
+        totW.set(ck, Math.min(999, totW.get(ck)! + ways.get(k)!));
+      }
+    }
+
+    const wallList: number[] = [];
+    for (let i = 0; i < nCells; i++) if (walls[i]) wallList.push(i);
+    const emptySet = new Set(epos);
+    const coloredSet = new Set(cpos);
+    const pawnsList: [number, number][] = [];
+    for (let i = 0; i < numPawns; i++) pawnsList.push([colors[i], cpos[i]]);
+    for (let i = 0; i < nCells; i++) {
+      if (!walls[i] && !emptySet.has(i) && !coloredSet.has(i)) pawnsList.push([-1, i]);
+    }
+
+    for (const [ck, opt] of minD.entries()) {
+      if (opt < minAcceptableOpt) continue;
+      const w = totW.get(ck)!;
+      const inRange = opt >= targetMin && opt <= targetMax;
+      const distFromRange = opt < targetMin ? targetMin - opt : opt > targetMax ? opt - targetMax : 0;
+      if (best && !inRange && best.inRange) continue;
+      if (best && inRange === best.inRange && distFromRange > best.distFromRange) continue;
+
+      const goalsList: [number, number][] = [];
+      let allSeated = true;
+      for (let i = 0; i < numPawns; i++) {
+        const gp = (ck >>> (bits * i)) & cellMask;
+        goalsList.push([colors[i], gp]);
+        if (gp !== cpos[i]) allSeated = false;
+      }
+      if (allSeated) continue;
+
+      const dirs: Direction[] = [];
+      let cur = repByColor.get(ck)!;
+      while (cur !== startKey) {
+        dirs.push(DIR_CHAR[pdir.get(cur)!]);
+        cur = parent.get(cur)!;
+      }
+      dirs.reverse();
+      const sol = dirs.join('');
+      const cranky = isCrankySolution(sol);
+      let score = (w === 1 ? 30 : w === 2 ? 18 : 6) - (cranky ? 35 : 0);
+
+      const isBetter =
+        !best ||
+        (inRange && !best.inRange) ||
+        (inRange === best.inRange && distFromRange < best.distFromRange) ||
+        (inRange === best.inRange && distFromRange === best.distFromRange && score > best.score);
+
+      if (isBetter) {
+        const lv: LevelData = {
+          id: 1,
+          size,
+          opt,
+          solution: sol,
+          walls: wallList,
+          pawns: pawnsList,
+          goals: goalsList,
+        };
+        best = { level: lv, opt, inRange, distFromRange, score };
+      }
+    }
+  }
+
+  if (!best) {
+    if (minAcceptableOpt > 1) {
+      return generateCrowdedLevel(params, {
+        seed: (seed + 1337) >>> 0,
+        timeBudgetMs: 400,
+        minAcceptableOpt: 1,
+      });
+    }
+    throw new Error('Could not generate a solvable crowded puzzle for these settings.');
+  }
+
+  return {
+    level: best.level,
+    mode,
+    biomes: customBiomesForParams(params),
+    exactMatch: best.inRange,
+    attempts,
+    elapsedMs: Math.round(performance.now() - t0),
+  };
+}
+
 /**
  * On-the-fly exact-optimal random level generator.
  * Uses bounded forward BFS with canonical goal-state tracking so every candidate
@@ -1302,6 +1626,9 @@ export function generateCustomLevel(
 ): CustomGenResult {
   const t0 = performance.now();
   const params = normalizeCustomParams(rawParams);
+  if (params.crowded) {
+    return generateCrowdedLevel(params, options);
+  }
   if (params.vines || params.cracked || params.pads || params.currents || params.boulder) {
     return generateGimmickLevel(params, options);
   }

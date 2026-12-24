@@ -21,7 +21,18 @@ const BOOK_LEVEL_KEY = 'shift-book-level-v1';
 export type ProgressMap = Record<string, LevelProgress>;
 
 const VALID_TIERS = new Set<string>(['none', 'stars1', 'stars2', 'stars3', 'trophies']);
-const VALID_BIOMES = new Set<string>(['caves', 'ice', 'forest', 'temple', 'desert', 'swamp', 'tidepool', 'mines']);
+const VALID_BIOMES = new Set<string>([
+  'caves',
+  'ice',
+  'forest',
+  'temple',
+  'desert',
+  'swamp',
+  'tidepool',
+  'mines',
+  'lunar',
+  'hive',
+]);
 
 export function isValidRewardTier(tier: unknown): tier is RewardTier {
   return typeof tier === 'string' && VALID_TIERS.has(tier);
@@ -320,7 +331,7 @@ export function parseCustomSession(raw: string | null): SavedCustomSession | nul
       !parsed.puzzle ||
       !lv ||
       !parsed.params ||
-      (parsed.puzzle.mode !== 'classic' && parsed.puzzle.mode !== 'ice') ||
+      (parsed.puzzle.mode !== 'classic' && parsed.puzzle.mode !== 'ice' && parsed.puzzle.mode !== 'lunar') ||
       typeof lv.size !== 'number' ||
       !Number.isInteger(lv.size) ||
       lv.size < 3 ||

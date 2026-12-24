@@ -106,12 +106,16 @@ export class BoardView {
     this.root.classList.toggle('biome-swamp', primaryBiome === 'swamp');
     this.root.classList.toggle('biome-tidepool', primaryBiome === 'tidepool');
     this.root.classList.toggle('biome-mines', primaryBiome === 'mines');
+    this.root.classList.toggle('biome-lunar', primaryBiome === 'lunar');
+    this.root.classList.toggle('biome-hive', primaryBiome === 'hive');
     this.root.classList.toggle('has-forest', hasForest);
     this.root.classList.toggle('grid-large', size >= 7);
 
     const coloredCount = pawns.filter((p) => p.color >= 0).length;
     const neutralCount = pawns.length - coloredCount;
-    const features: string[] = [mode === 'ice' ? 'Ice sliding' : 'Classic'];
+    const features: string[] = [
+      mode === 'ice' ? 'Ice sliding' : mode === 'lunar' ? 'Lunar 2-step' : 'Classic',
+    ];
     if (level.links && level.links.length > 0) features.push('vine-linked dots');
     if (level.cracked && level.cracked.length > 0) features.push('crumbling bricks');
     if (level.pads && level.pads.length > 0) features.push('sinking lily pads');
@@ -322,7 +326,14 @@ export class BoardView {
     if (!this.level) return;
     const size = this.level.size;
     const blockedSet = new Set(blockedIds);
-    const slideMs = this.mode === 'ice' ? Math.min(270, 120 + maxSlideCells * 28) : 145;
+    const slideMs =
+      this.mode === 'ice'
+        ? Math.min(270, 120 + maxSlideCells * 28)
+        : this.mode === 'lunar'
+          ? maxSlideCells >= 2
+            ? 175
+            : 140
+          : 145;
     this.root.style.setProperty('--slide-ms', `${slideMs}ms`);
 
     for (const p of pawns) {

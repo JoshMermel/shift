@@ -394,7 +394,7 @@ export function renderCustomBody(
   const maxTotal = maxTotalPawnsForParams(p);
   const maxColored = Math.min(5, maxTotal);
   const minColored = p.vines ? 2 : 1;
-  const maxNeutral = Math.min(2, Math.max(0, maxTotal - p.numPawns));
+  const maxNeutral = p.crowded ? 0 : Math.min(2, Math.max(0, maxTotal - p.numPawns));
 
   const seg = (
     group: string,
@@ -412,6 +412,7 @@ export function renderCustomBody(
 
   const modeSeg = seg('mode', 'Movement', [
     { value: 'classic', label: 'Classic', active: p.mode === 'classic' },
+    { value: 'lunar', label: 'Lunar', active: p.mode === 'lunar' },
     { value: 'ice', label: 'Ice', active: p.mode === 'ice' },
   ]);
 
@@ -421,12 +422,13 @@ export function renderCustomBody(
     [3, 4, 5, 6, 7].map((s) => ({ value: String(s), label: `${s}×${s}`, active: p.size === s }))
   );
 
-  const gimmickDefs: { key: 'vines' | 'cracked' | 'pads' | 'currents' | 'boulder'; label: string }[] = [
+  const gimmickDefs: { key: 'vines' | 'cracked' | 'pads' | 'currents' | 'boulder' | 'crowded'; label: string }[] = [
     { key: 'vines', label: 'Vines' },
     { key: 'cracked', label: 'Bricks' },
     { key: 'pads', label: 'Pads' },
     { key: 'currents', label: 'Currents' },
     { key: 'boulder', label: 'Boulder' },
+    { key: 'crowded', label: 'Hive' },
   ];
   const gimmicksDisabled = p.size < 4;
   const activeGimmickNames: string[] = [];
@@ -435,6 +437,7 @@ export function renderCustomBody(
   if (p.pads) activeGimmickNames.push('Sinking lily pads');
   if (p.currents) activeGimmickNames.push('Water currents');
   if (p.boulder) activeGimmickNames.push('Pushable boulder');
+  if (p.crowded) activeGimmickNames.push('Crowded hive (1–3 empty gaps)');
   const gimmicksHint = gimmicksDisabled
     ? 'Available on 4×4+ boards'
     : activeGimmickNames.length > 0
@@ -443,8 +446,9 @@ export function renderCustomBody(
   const gimmicksPills = `<div class="gimmick-pills" role="group" aria-label="Gimmicks">${gimmickDefs
     .map((g) => {
       const active = Boolean(p[g.key]);
+      const disabled = gimmicksDisabled || (g.key === 'crowded' && p.size > 5);
       return `<button type="button" class="gimmick-pill ${active ? 'is-active' : ''}" data-gen-gimmick="${g.key}" aria-pressed="${active}" ${
-        gimmicksDisabled ? 'disabled' : ''
+        disabled ? 'disabled' : ''
       }>${g.label}</button>`;
     })
     .join('')}</div>`;
@@ -521,7 +525,13 @@ export function renderCustomBody(
       <div class="gen-row">
         <div>
           <div class="gen-label">Movement</div>
-          <div class="gen-hint">${p.mode === 'ice' ? 'Dots slide to walls or other dots' : 'Dots shift 1 cell together'}</div>
+          <div class="gen-hint">${
+            p.mode === 'ice'
+              ? 'Dots slide to walls or other dots'
+              : p.mode === 'lunar'
+                ? 'Dots leap 2 spaces until clipped'
+                : 'Dots shift 1 cell together'
+          }</div>
         </div>
         ${modeSeg}
       </div>
@@ -585,18 +595,20 @@ export function renderCustomBody(
   });
   body.querySelectorAll<HTMLButtonElement>('[data-gen-gimmick]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const key = btn.dataset.genGimmick as 'vines' | 'cracked' | 'pads' | 'currents' | 'boulder';
+      const key = btn.dataset.genGimmick as 'vines' | 'cracked' | 'pads' | 'currents' | 'boulder' | 'crowded';
       const turningOn = !p[key];
       if (!turningOn) {
         opts.onUpdate({ [key]: false }, true);
         return;
       }
-      if (key === 'vines' || key === 'cracked') {
-        opts.onUpdate({ [key]: true, pads: false, currents: false, boulder: false }, true);
+      if (key === 'crowded') {
+        opts.onUpdate({ crowded: true, vines: false, cracked: false, pads: false, currents: false, boulder: false }, true);
+      } else if (key === 'vines' || key === 'cracked') {
+        opts.onUpdate({ [key]: true, pads: false, currents: false, boulder: false, crowded: false }, true);
       } else if (key === 'pads') {
-        opts.onUpdate({ pads: true, vines: false, cracked: false, currents: false, boulder: false }, true);
+        opts.onUpdate({ pads: true, vines: false, cracked: false, currents: false, boulder: false, crowded: false }, true);
       } else {
-        opts.onUpdate({ [key]: true, vines: false, cracked: false, pads: false }, true);
+        opts.onUpdate({ [key]: true, vines: false, cracked: false, pads: false, crowded: false }, true);
       }
     });
   });

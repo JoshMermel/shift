@@ -116,6 +116,7 @@ class ShiftApp {
     pads: false,
     currents: false,
     boulder: false,
+    crowded: false,
   };
   private customPuzzle: CustomGenResult | null = null;
   private customCounter = 0;
@@ -263,6 +264,8 @@ class ShiftApp {
       '#/swamp': 'swamp',
       '#/tidepool': 'tidepool',
       '#/mines': 'mines',
+      '#/lunar': 'lunar',
+      '#/hive': 'hive',
     };
     if (hash === '#/custom') {
       this.openModal('custom');
@@ -1271,22 +1274,36 @@ class ShiftApp {
       const prog = getLevelProgress(this.progress, level, book.mode);
       bestText = prog ? `${prog.bestMoves} ${tierBadgeText(prog.tier)}` : '—';
 
+      const isHive = bookPrimaryBiome(book) === 'hive';
       const hasNeutral = level.pawns.some((p) => p[0] < 0);
       const hasLinks = Boolean(level.links && level.links.length > 0);
       const hasCracked = Boolean(level.cracked && level.cracked.length > 0);
       const hasPads = Boolean(level.pads && level.pads.length > 0);
       const hasCurrents = Boolean(level.currents && level.currents.length > 0);
       const hasBoulders = Boolean(level.boulders && level.boulders.length > 0);
-      if (hasLinks && hasCracked) ruleNote = 'Linked dots · bricks break on impact';
+      const modePrefix = book.mode === 'ice' ? 'Dots slide · ' : book.mode === 'lunar' ? 'Leap 2 · ' : '';
+      if (isHive) {
+        ruleNote =
+          book.mode === 'ice'
+            ? 'Dots slide · gaps merge on ice'
+            : book.mode === 'lunar'
+              ? 'Leap 2 · steer empty gaps'
+              : 'Steer empty gaps to shift colored dots';
+      } else if (hasLinks && hasCracked) ruleNote = 'Linked dots · bricks break on impact';
       else if (hasNeutral && hasCracked) ruleNote = '○ has no goal · bricks break on impact';
       else if (hasBoulders && hasCurrents) ruleNote = 'Push boulders · currents drift dots & boulders';
-      else if (hasNeutral) ruleNote = book.mode === 'ice' ? 'Dots slide · ○ has no goal' : '○ has no goal';
-      else if (hasLinks) ruleNote = book.mode === 'ice' ? 'Dots slide · frozen pair moves as one' : 'Linked dots move as one';
-      else if (hasCracked) ruleNote = book.mode === 'ice' ? 'Dots slide · bricks break on impact' : 'Crumbling bricks break on impact';
-      else if (hasPads) ruleNote = book.mode === 'ice' ? 'Dots slide · pads sink when left' : 'Lily pads sink when left';
-      else if (hasCurrents) ruleNote = book.mode === 'ice' ? 'Dots slide · currents drift 1 cell' : 'Currents drift resting dots 1 cell';
-      else if (hasBoulders) ruleNote = book.mode === 'ice' ? 'Dots slide · shove boulders 1 cell' : 'Push boulders 1 cell into open space';
+      else if (hasNeutral) ruleNote = `${modePrefix}○ has no goal`;
+      else if (hasLinks)
+        ruleNote =
+          book.mode === 'ice'
+            ? 'Dots slide · frozen pair moves as one'
+            : `${modePrefix}linked dots move as one`;
+      else if (hasCracked) ruleNote = `${modePrefix}bricks break on impact`;
+      else if (hasPads) ruleNote = `${modePrefix}pads sink when left`;
+      else if (hasCurrents) ruleNote = `${modePrefix}currents drift resting dots 1 cell`;
+      else if (hasBoulders) ruleNote = `${modePrefix}shove boulders 1 cell`;
       else if (book.mode === 'ice') ruleNote = 'Dots slide to walls';
+      else if (book.mode === 'lunar') ruleNote = 'Dots leap 2 spaces until clipped';
       else if (book.id === 901) ruleNote = 'Shift all dots onto matching squares';
     } else if (this.customPuzzle) {
       const p = this.customParams;
@@ -1304,9 +1321,10 @@ class ShiftApp {
         p.pads ? 'Pads' : '',
         p.currents ? 'Currents' : '',
         p.boulder ? 'Boulder' : '',
+        p.crowded ? 'Hive' : '',
       ].filter(Boolean);
       const parts = [
-        ctx.mode === 'ice' ? 'Ice' : 'Classic',
+        ctx.mode === 'ice' ? 'Ice' : ctx.mode === 'lunar' ? 'Lunar' : 'Classic',
         `${ctx.level.size}×${ctx.level.size}`,
         `${p.numPawns} dot${p.numPawns === 1 ? '' : 's'}`,
         p.numNeutral > 0 ? `+ ${p.numNeutral} ○` : '',

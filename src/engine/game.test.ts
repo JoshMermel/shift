@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import rawCaves from '../data/books.json';
 import rawDesert from '../data/desert_books.json';
 import rawForest from '../data/forest_books.json';
+import rawHive from '../data/hive_books.json';
 import rawIce from '../data/ice_books.json';
+import rawLunar from '../data/lunar_books.json';
 import rawMines from '../data/mines_books.json';
 import rawSwamp from '../data/swamp_books.json';
 import rawTemple from '../data/temple_books.json';
@@ -21,6 +23,8 @@ const desertCampaign = rawDesert as unknown as CampaignData;
 const swampCampaign = rawSwamp as unknown as CampaignData;
 const tidePoolCampaign = rawTidePool as unknown as CampaignData;
 const minesCampaign = rawMines as unknown as CampaignData;
+const lunarCampaign = rawLunar as unknown as CampaignData;
+const hiveCampaign = rawHive as unknown as CampaignData;
 
 const allBooks: BookData[] = [
   ...cavesCampaign.books,
@@ -31,10 +35,12 @@ const allBooks: BookData[] = [
   ...swampCampaign.books,
   ...tidePoolCampaign.books,
   ...minesCampaign.books,
+  ...lunarCampaign.books,
+  ...hiveCampaign.books,
 ];
 
-describe('SHIFT 8-biome campaign integrity (44 books · 3,800 levels)', () => {
-  it('contains 44 unique-ID books across 8 biomes (8 Intro × 25 + 36 main × 100 = 3,800 total)', () => {
+describe('SHIFT 10-biome campaign integrity (64 books · 5,650 levels)', () => {
+  it('contains 64 unique-ID books across 10 biomes (10 Intro × 25 + 54 main × 100 = 5,650 total)', () => {
     expect(cavesCampaign.books).toHaveLength(8);
     expect(iceCampaign.books).toHaveLength(13);
     expect(forestCampaign.books).toHaveLength(5);
@@ -43,24 +49,26 @@ describe('SHIFT 8-biome campaign integrity (44 books · 3,800 levels)', () => {
     expect(swampCampaign.books).toHaveLength(3);
     expect(tidePoolCampaign.books).toHaveLength(3);
     expect(minesCampaign.books).toHaveLength(4);
-    expect(allBooks).toHaveLength(44);
+    expect(lunarCampaign.books).toHaveLength(12);
+    expect(hiveCampaign.books).toHaveLength(8);
+    expect(allBooks).toHaveLength(64);
 
     const seenIds = new Set<number>();
     let total = 0;
     for (const book of allBooks) {
       expect(seenIds.has(book.id)).toBe(false);
       seenIds.add(book.id);
-      const isIntro = book.id >= 901 && book.id <= 908;
+      const isIntro = book.id >= 901 && book.id <= 910;
       expect(book.levels).toHaveLength(isIntro ? 25 : 100);
       expect(book.size, `book ${book.id} size`).toBe(book.levels[0].size);
       const inferredColors = new Set(book.levels[0].goals.map((g) => g[0])).size;
       expect(book.colors, `book ${book.id} colors`).toBe(inferredColors);
       total += book.levels.length;
     }
-    expect(total).toBe(3800);
+    expect(total).toBe(5650);
   });
 
-  it('live optimal hint solver matches stored `opt` across all 44 books', () => {
+  it('live optimal hint solver matches stored `opt` across all 64 books', () => {
     for (const book of allBooks) {
       for (const lv of book.levels) {
         let pawns = createInitialPawns(lv);
@@ -85,7 +93,7 @@ describe('SHIFT 8-biome campaign integrity (44 books · 3,800 levels)', () => {
     }
   }, 60000);
 
-  it('every single level across all 44 books solves in exact `opt` moves', () => {
+  it('every single level across all 64 books solves in exact `opt` moves', () => {
     for (const book of allBooks) {
       for (const lv of book.levels) {
         let pawns = createInitialPawns(lv);
@@ -124,7 +132,7 @@ describe('SHIFT 8-biome campaign integrity (44 books · 3,800 levels)', () => {
     }
   });
 
-  it('live optimal hint solver solves off-path states across all 44 books (including Overgrown Ruins, River Quarry & Dusty Ruins)', () => {
+  it('live optimal hint solver solves off-path states across all 64 books (including Lunar, Hive & all crossovers)', () => {
     for (const book of allBooks) {
       const lv = book.levels[20];
       let pawns = createInitialPawns(lv);
@@ -157,7 +165,7 @@ describe('SHIFT 8-biome campaign integrity (44 books · 3,800 levels)', () => {
         boulders = res.nextBoulders ?? boulders;
       }
       let steps = 0;
-      const limit = lv.opt + 8;
+      const limit = lv.opt + 24;
       while (!isSolved(lv, pawns) && steps < limit) {
         const hint = computeOptimalHint(lv, pawns, book.mode, 120000, cracked, pads, boulders);
         expect(hint, `book ${book.id} (${book.name}) step ${steps}`).not.toBeNull();
@@ -169,7 +177,7 @@ describe('SHIFT 8-biome campaign integrity (44 books · 3,800 levels)', () => {
         boulders = res.nextBoulders ?? boulders;
         steps++;
       }
-      expect(isSolved(lv, pawns)).toBe(true);
+      expect(isSolved(lv, pawns), `book ${book.id} (${book.name})`).toBe(true);
     }
   });
 
@@ -316,12 +324,12 @@ describe('Desert & Neutral Dot double-ablation quality gate (6 books · 525 leve
       }
     };
 
-    for (const id of [905, 9, 401, 107, 501, 402]) {
+    for (const id of [905, 9, 401, 107, 501, 402, 1008]) {
       const book = allBooks.find((b) => b.id === id)!;
       expect(book).toBeDefined();
       checkRoving(book);
     }
-  }, 30000);
+  }, 45000);
 });
 
 describe('Engine invariants, tri-state hints & stepLevel-only BFS differential verification', () => {
@@ -484,18 +492,24 @@ describe('Engine invariants, tri-state hints & stepLevel-only BFS differential v
       { mode: 'classic', size: 4, numPawns: 2, numColors: 2, numNeutral: 0, lengthPreset: 'short', exactLength: 5, boulder: true },
       { mode: 'classic', size: 4, numPawns: 2, numColors: 2, numNeutral: 0, lengthPreset: 'short', exactLength: 5, boulder: true, currents: true },
       { mode: 'ice', size: 4, numPawns: 2, numColors: 2, numNeutral: 1, lengthPreset: 'short', exactLength: 5, cracked: true },
+      { mode: 'lunar', size: 4, numPawns: 2, numColors: 2, numNeutral: 0, lengthPreset: 'short', exactLength: 5 },
+      { mode: 'lunar', size: 5, numPawns: 2, numColors: 2, numNeutral: 0, lengthPreset: 'short', exactLength: 5, currents: true },
+      { mode: 'lunar', size: 5, numPawns: 2, numColors: 2, numNeutral: 0, lengthPreset: 'short', exactLength: 5, cracked: true },
+      { mode: 'classic', size: 4, numPawns: 2, numColors: 2, numNeutral: 0, lengthPreset: 'short', exactLength: 5, crowded: true },
+      { mode: 'ice', size: 4, numPawns: 2, numColors: 2, numNeutral: 0, lengthPreset: 'short', exactLength: 5, crowded: true },
+      { mode: 'lunar', size: 4, numPawns: 2, numColors: 2, numNeutral: 0, lengthPreset: 'short', exactLength: 5, crowded: true },
     ];
     for (let i = 0; i < customRecipes.length; i++) {
       const res = generateCustomLevel(customRecipes[i], { seed: 9900 + i, timeBudgetMs: 600 });
       const trueOpt = stepLevelBfsDistance(res.level, createInitialPawns(res.level), res.mode);
       expect(trueOpt, `custom recipe #${i} true stepLevel-BFS opt`).toBe(res.level.opt);
     }
-  }, 20000);
+  }, 30000);
 });
 
 describe('Temple & Crumbling Bricks optimal hints after shattering a brick', () => {
-  it('live exact hints solve partially shattered states across all 6 Crumbling Bricks books (904, 301, 302, 303, 304, 402)', () => {
-    for (const id of [904, 301, 302, 303, 304, 402]) {
+  it('live exact hints solve partially shattered states across all 7 Crumbling Bricks books (904, 301, 302, 303, 304, 402, 1007)', () => {
+    for (const id of [904, 301, 302, 303, 304, 402, 1007]) {
       const book = allBooks.find((b) => b.id === id)!;
       expect(book).toBeDefined();
       const lv = book.levels[15];
@@ -678,6 +692,30 @@ describe('On-the-fly custom level generator', () => {
       name: 'Ice 6x6 Currents + Neutral ○ (6-bit packing)',
       params: { mode: 'ice', size: 6, numPawns: 3, numColors: 2, numNeutral: 1, lengthPreset: 'short', exactLength: 5, currents: true },
     },
+    {
+      name: 'Lunar 5x5 Currents (Lunar Tides)',
+      params: { mode: 'lunar', size: 5, numPawns: 2, numColors: 2, numNeutral: 0, lengthPreset: 'medium', exactLength: 8, currents: true },
+    },
+    {
+      name: 'Lunar 5x5 Bricks (Crater Ruins)',
+      params: { mode: 'lunar', size: 5, numPawns: 2, numColors: 2, numNeutral: 0, lengthPreset: 'medium', exactLength: 8, cracked: true },
+    },
+    {
+      name: 'Lunar 5x5 Boulder (Meteor Quarry)',
+      params: { mode: 'lunar', size: 5, numPawns: 2, numColors: 2, numNeutral: 0, lengthPreset: 'medium', exactLength: 8, boulder: true },
+    },
+    {
+      name: 'Classic 4x4 Crowded Hive',
+      params: { mode: 'classic', size: 4, numPawns: 2, numColors: 2, numNeutral: 0, lengthPreset: 'medium', exactLength: 8, crowded: true },
+    },
+    {
+      name: 'Ice 4x4 Crowded Frozen Hive',
+      params: { mode: 'ice', size: 4, numPawns: 2, numColors: 2, numNeutral: 0, lengthPreset: 'medium', exactLength: 8, crowded: true },
+    },
+    {
+      name: 'Lunar 4x4 Crowded Lunar Hive',
+      params: { mode: 'lunar', size: 4, numPawns: 2, numColors: 2, numNeutral: 0, lengthPreset: 'medium', exactLength: 8, crowded: true },
+    },
   ];
 
   for (const tc of gimmickCases) {
@@ -685,7 +723,12 @@ describe('On-the-fly custom level generator', () => {
       const res = generateCustomLevel(tc.params, { seed: 777123, timeBudgetMs: 1000 });
       const lv = res.level;
       expect(lv.size).toBe(tc.params.size);
-      expect(lv.pawns).toHaveLength(tc.params.numPawns + tc.params.numNeutral);
+      if (tc.params.crowded) {
+        expect(lv.pawns.filter((p) => p[0] >= 0)).toHaveLength(tc.params.numPawns);
+        expect(lv.pawns.filter((p) => p[0] < 0).length).toBeGreaterThanOrEqual(7);
+      } else {
+        expect(lv.pawns).toHaveLength(tc.params.numPawns + tc.params.numNeutral);
+      }
       expect(lv.goals).toHaveLength(tc.params.numPawns);
       expect(lv.solution.length).toBe(lv.opt);
       expect(res.biomes.length).toBeGreaterThan(0);

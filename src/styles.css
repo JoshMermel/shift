@@ -28,6 +28,8 @@
   --board-swamp-border: #162619;
   --board-tidepool-border: #102a30;
   --board-mines-border: #241e19;
+  --board-lunar-border: #272d4d;
+  --board-hive-border: #4d3716;
   --backdrop: rgba(24, 24, 27, 0.5);
 }
 
@@ -61,6 +63,8 @@
   --board-swamp-border: #35543c;
   --board-tidepool-border: #2b606b;
   --board-mines-border: #594b40;
+  --board-lunar-border: #4f5a91;
+  --board-hive-border: #8c6628;
   --backdrop: rgba(0, 0, 0, 0.68);
 }
 
@@ -405,6 +409,18 @@ h1 {
   border-color: var(--board-mines-border);
 }
 
+/* Lunar board: flat deep midnight indigo regolith */
+.board-shell.biome-lunar {
+  background: #1d2136;
+  border-color: var(--board-lunar-border);
+}
+
+/* Hive board: flat warm golden-umber honeycomb */
+.board-shell.biome-hive {
+  background: #362814;
+  border-color: var(--board-hive-border);
+}
+
 .board-shell.grid-large {
   --gap: 3px;
   padding: 5px;
@@ -463,6 +479,14 @@ h1 {
   background: #171311;
 }
 
+.board-shell.biome-lunar .cell-empty {
+  background: #121526;
+}
+
+.board-shell.biome-hive .cell-empty {
+  background: #120d07;
+}
+
 /* 2. Wall block: solid bright flat stone — unmistakable against dark empty cells */
 .cell-wall {
   background: #d4d2cb;
@@ -494,6 +518,21 @@ h1 {
 
 .board-shell.biome-mines .cell-wall {
   background: #cfc8bd;
+}
+
+.board-shell.biome-lunar .cell-wall {
+  background: #c8cde0;
+}
+
+.board-shell.biome-hive .cell-wall {
+  background: #e3cc98;
+}
+
+/* Hive packed neutral dots: calmer muted tone so vivid colored dots & dark empty gaps pop at a glance */
+.board-shell.biome-hive .pawn-neutral .pawn-disc {
+  background: #8a795c;
+  border-color: #261c0d;
+  color: #261c0d;
 }
 
 /* One-use Crumbling Bricks (Temple & Ice+Temple): flat staggered masonry bricks with crisp mortar + hairline crack */
@@ -1364,6 +1403,8 @@ h1 {
 .bp-swatch-swamp    { background: #5f944b; }
 .bp-swatch-tidepool { background: #14b8a6; }
 .bp-swatch-mines    { background: #c2995b; }
+.bp-swatch-lunar    { background: #5a67a8; }
+.bp-swatch-hive     { background: #d49b27; }
 
 .bp-section-label {
   font-size: 0.72rem;

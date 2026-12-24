@@ -1,7 +1,9 @@
 import rawCavesCampaign from './books.json';
 import rawDesertCampaign from './desert_books.json';
 import rawForestCampaign from './forest_books.json';
+import rawHiveCampaign from './hive_books.json';
 import rawIceCampaign from './ice_books.json';
+import rawLunarCampaign from './lunar_books.json';
 import rawMinesCampaign from './mines_books.json';
 import rawSwampCampaign from './swamp_books.json';
 import rawTempleCampaign from './temple_books.json';
@@ -16,6 +18,8 @@ export const desertBooks: BookData[] = (rawDesertCampaign as unknown as Campaign
 export const swampBooks: BookData[] = (rawSwampCampaign as unknown as CampaignData).books;
 export const tidePoolBooks: BookData[] = (rawTidePoolCampaign as unknown as CampaignData).books;
 export const minesBooks: BookData[] = (rawMinesCampaign as unknown as CampaignData).books;
+export const lunarBooks: BookData[] = (rawLunarCampaign as unknown as CampaignData).books;
+export const hiveBooks: BookData[] = (rawHiveCampaign as unknown as CampaignData).books;
 
 export const allBooks: BookData[] = [
   ...cavesBooks,
@@ -26,6 +30,8 @@ export const allBooks: BookData[] = [
   ...swampBooks,
   ...tidePoolBooks,
   ...minesBooks,
+  ...lunarBooks,
+  ...hiveBooks,
 ];
 
 export interface BiomeMeta {
@@ -84,10 +90,24 @@ export const BIOMES: readonly BiomeMeta[] = [
     blurb: 'Shove heavy boulders 1 cell',
     rule: 'Heavy boulders stay put like walls until a dot shoves them 1 cell.',
   },
+  {
+    id: 'lunar',
+    name: 'Lunar',
+    blurb: 'Dots leap 2 spaces until clipped',
+    rule: 'Dots leap 2 spaces at a time unless clipped by a wall or dot.',
+  },
+  {
+    id: 'hive',
+    name: 'Hive',
+    blurb: 'Packed board · steer 1–3 empty gaps',
+    rule: 'Full rows lock in place — steer the empty gaps to shift colored dots.',
+  },
 ];
 
 export function modeToDefaultBiome(mode: GameMode): Biome {
-  return mode === 'ice' ? 'ice' : 'caves';
+  if (mode === 'ice') return 'ice';
+  if (mode === 'lunar') return 'lunar';
+  return 'caves';
 }
 
 export function bookPrimaryBiome(book: BookData): Biome {

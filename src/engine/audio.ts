@@ -29,6 +29,10 @@ export const BIOME_OCTAVE_SCALES: Record<Biome, readonly number[]> = {
   tidepool: [349.23, 392.0, 440.0, 523.25, 587.33],
   // G minor pentatonic (5 notes/oct)
   mines: [196.0, 233.08, 261.63, 293.66, 349.23],
+  // C Lydian (7 notes/oct — dreamy raised #4 low-gravity feel)
+  lunar: [523.25, 587.33, 659.25, 739.99, 783.99, 880.0, 987.77],
+  // Bb major pentatonic (5 notes/oct — warm woody honeycomb kalimba)
+  hive: [466.16, 523.25, 587.33, 698.46, 783.99],
 };
 
 /** Resolve any integer scale degree (negative, zero, or >= scale length) in key. */
@@ -61,7 +65,17 @@ export function resolvePrimaryAudioBiome(biomes: Biome | Biome[]): Biome {
   if (list.includes('ice') && list.includes('forest')) return 'ice';
   if (list.includes('ice') && list.includes('temple')) return 'ice';
   if (list.includes('ice') && list.includes('desert')) return 'desert';
+  if (list.includes('hive') && list.includes('ice')) return 'hive';
+  if (list.includes('hive') && list.includes('lunar')) return 'hive';
+  if (list.includes('lunar') && list.includes('tidepool')) return 'tidepool';
+  if (list.includes('lunar') && list.includes('temple')) return 'lunar';
+  if (list.includes('lunar') && list.includes('desert')) return 'desert';
+  if (list.includes('lunar') && list.includes('mines')) return 'mines';
+  if (list.includes('lunar') && list.includes('forest')) return 'forest';
+  if (list.includes('lunar') && list.includes('swamp')) return 'swamp';
   if (list.includes('ice')) return 'ice';
+  if (list.includes('lunar')) return 'lunar';
+  if (list.includes('hive')) return 'hive';
   if (list.includes('forest')) return 'forest';
   if (list.includes('temple')) return 'temple';
   if (list.includes('desert')) return 'desert';
@@ -445,6 +459,20 @@ class SoundEngine {
     this.noiseBurst(startOffset, 0.022, 1300, 2.0, 0.035 * vol);
   }
 
+  /** Lunar: Airy cosmic Rhodes bell (soft sine bloom + gentle 3x harmonic shimmer) */
+  private playLunarBell(hz: number, startOffset: number, duration = 0.34, vol = 1): void {
+    this.tone(hz, startOffset, duration, 0.092 * vol, 'sine', 0.014);
+    this.tone(hz * 2, startOffset, duration * 0.65, 0.02 * vol, 'sine', 0.018);
+    this.tone(hz * 3, startOffset, 0.09, 0.014 * vol, 'sine', 0.008);
+  }
+
+  /** Hive: Warm woody honeycomb kalimba pluck (equalized RMS) */
+  private playHiveKalimba(hz: number, startOffset: number, duration = 0.24, vol = 1): void {
+    this.tone(hz, startOffset, duration, 0.115 * vol, 'triangle', 0.004);
+    this.tone(hz * 2, startOffset, 0.085, 0.034 * vol, 'sine', 0.003);
+    this.noiseBurst(startOffset, 0.016, Math.min(2200, hz * 3.0), 2.8, 0.024 * vol);
+  }
+
   private normalizeBiomes(biomes: Biome | Biome[]): Biome[] {
     return Array.isArray(biomes) ? (biomes.length > 0 ? biomes : ['caves']) : [biomes];
   }
@@ -458,6 +486,8 @@ class SoundEngine {
     const hasSwamp = list.includes('swamp');
     const hasTide = list.includes('tidepool');
     const hasMines = list.includes('mines');
+    const hasLunar = list.includes('lunar');
+    const hasHive = list.includes('hive');
     const deg = moveDegree(moveIndex);
 
     // Cross-biome duets (every campaign hybrid has an explicit branch)
@@ -543,6 +573,70 @@ class SoundEngine {
       return;
     }
 
+    if (hasHive && hasIce) {
+      const hz = scaleNote('hive', deg);
+      this.playHiveKalimba(hz, 0, 0.24, 0.88);
+      this.playIceNote(hz * 2, 0.01, 0.2, 0.45);
+      if (newlySeated) this.playHiveKalimba(scaleNote('hive', deg + 2), 0.03, 0.28, 0.72);
+      return;
+    }
+
+    if (hasHive && hasLunar) {
+      const hz = scaleNote('hive', deg);
+      this.playHiveKalimba(hz, 0, 0.24, 0.85);
+      this.playLunarBell(hz * 2, 0.012, 0.26, 0.48);
+      if (newlySeated) this.playLunarBell(scaleNote('hive', deg + 2), 0.03, 0.32, 0.72);
+      return;
+    }
+
+    if (hasLunar && hasTide) {
+      const hz = scaleNote('tidepool', deg);
+      this.playSteelPan(hz, 0, 0.28, 0.84);
+      this.playLunarBell(hz * 2, 0.012, 0.24, 0.48);
+      if (newlySeated) this.playLunarBell(scaleNote('tidepool', deg + 2), 0.03, 0.34, 0.75);
+      return;
+    }
+
+    if (hasLunar && hasTemple) {
+      const hz = scaleNote('lunar', deg);
+      this.playLunarBell(hz, 0, 0.28, 0.86);
+      this.playDrumHit(scaleNote('temple', deg), 0, 0.13, 0.54);
+      if (newlySeated) this.playChoirNote(523.25, 0.02, 0.44, 0.7);
+      return;
+    }
+
+    if (hasLunar && hasDesert) {
+      const hz = scaleNote('desert', deg);
+      this.playOudPluck(hz, 0, 0.25, 0.88);
+      this.playLunarBell(hz * 2, 0.012, 0.24, 0.46);
+      if (newlySeated) this.playLunarBell(scaleNote('desert', deg + 2) * 2, 0.03, 0.3, 0.65);
+      return;
+    }
+
+    if (hasLunar && hasMines) {
+      const hz = scaleNote('mines', deg);
+      this.playMinesPluck(hz, 0, 0.23, 0.86);
+      this.playLunarBell(hz * 2, 0.012, 0.25, 0.48);
+      if (newlySeated) this.playLunarBell(scaleNote('mines', deg + 2) * 2, 0.03, 0.3, 0.68);
+      return;
+    }
+
+    if (hasLunar && hasForest) {
+      const hz = scaleNote('forest', deg);
+      this.playFluteNote(hz, 0, 0.24, 0.88);
+      this.playLunarBell(hz * 2, 0.012, 0.24, 0.45);
+      if (newlySeated) this.playViolinNote(scaleNote('forest', deg - 2), 0.025, 0.38, 0.8);
+      return;
+    }
+
+    if (hasLunar && hasSwamp) {
+      const hz = scaleNote('swamp', deg);
+      this.playSwampWood(hz, 0, 0.23, 0.88);
+      this.playLunarBell(hz * 2, 0.012, 0.24, 0.46);
+      if (newlySeated) this.playLunarBell(scaleNote('swamp', deg + 2) * 2, 0.03, 0.3, 0.68);
+      return;
+    }
+
     // Single biomes (all newly-seated harmonies stay strictly diatonic via scaleNote)
     if (hasIce) {
       const hz = scaleNote('ice', deg);
@@ -604,6 +698,20 @@ class SoundEngine {
       const hz = scaleNote('mines', deg);
       this.playMinesPluck(hz, 0, 0.24, 1.0);
       if (newlySeated) this.playMinesPluck(scaleNote('mines', deg + 2), 0.03, 0.28, 0.8);
+      return;
+    }
+
+    if (hasLunar) {
+      const hz = scaleNote('lunar', deg);
+      this.playLunarBell(hz, 0, 0.32, 1.0);
+      if (newlySeated) this.playLunarBell(scaleNote('lunar', deg + 2), 0.035, 0.36, 0.76);
+      return;
+    }
+
+    if (hasHive) {
+      const hz = scaleNote('hive', deg);
+      this.playHiveKalimba(hz, 0, 0.24, 1.0);
+      if (newlySeated) this.playHiveKalimba(scaleNote('hive', deg + 2), 0.03, 0.28, 0.78);
       return;
     }
 
@@ -699,6 +807,10 @@ class SoundEngine {
       this.playSteelPan(392, 0, 0.15, 0.6);
     } else if (list.includes('mines')) {
       this.playMinesPluck(196, 0, 0.13, 0.65);
+    } else if (list.includes('lunar')) {
+      this.playLunarBell(392.0, 0, 0.18, 0.65);
+    } else if (list.includes('hive')) {
+      this.playHiveKalimba(349.23, 0, 0.14, 0.65);
     } else {
       this.playMarimbaNote(329.63, 0, 0.11, 0.65);
     }
@@ -719,6 +831,8 @@ class SoundEngine {
     const hasSwamp = list.includes('swamp');
     const hasTide = list.includes('tidepool');
     const hasMines = list.includes('mines');
+    const hasLunar = list.includes('lunar');
+    const hasHive = list.includes('hive');
 
     const isPerfect = tier === 'trophies';
     const isNear = tier === 'stars3';
@@ -746,6 +860,10 @@ class SoundEngine {
           this.playMinesPluck(pickupHz, 0, 0.15, 0.65);
         } else if (primary === 'ice') {
           this.playIceNote(pickupHz, 0, 0.15, 0.62);
+        } else if (primary === 'lunar') {
+          this.playLunarBell(pickupHz, 0, 0.18, 0.65);
+        } else if (primary === 'hive') {
+          this.playHiveKalimba(pickupHz, 0, 0.15, 0.65);
         } else {
           this.playMarimbaNote(pickupHz, 0, 0.13, 0.65);
         }
@@ -877,6 +995,113 @@ class SoundEngine {
       return;
     }
 
+    if (hasHive && hasIce) {
+      const notes = pickTier(
+        [466.16, 587.33, 698.46],
+        [466.16, 587.33, 698.46, 932.33],
+        [466.16, 587.33, 698.46, 932.33, 1174.66]
+      );
+      notes.forEach((hz, i) => {
+        this.playHiveKalimba(hz, baseDelay + i * 0.068, 0.42, 0.9 * winBoost);
+        this.playIceNote(hz * 2, baseDelay + i * 0.068 + 0.02, 0.34, 0.54 * winBoost);
+      });
+      return;
+    }
+
+    if (hasHive && hasLunar) {
+      const notes = pickTier(
+        [466.16, 587.33, 698.46],
+        [466.16, 587.33, 698.46, 932.33],
+        [466.16, 587.33, 698.46, 932.33, 1174.66]
+      );
+      notes.forEach((hz, i) => {
+        this.playHiveKalimba(hz, baseDelay + i * 0.068, 0.42, 0.88 * winBoost);
+        this.playLunarBell(hz * 2, baseDelay + i * 0.068 + 0.02, 0.4, 0.56 * winBoost);
+      });
+      return;
+    }
+
+    if (hasLunar && hasTide) {
+      const notes = pickTier(
+        [349.23, 440.0, 523.25],
+        [349.23, 440.0, 523.25, 698.46],
+        [349.23, 440.0, 493.88, 523.25, 698.46] // F Lydian shimmer
+      );
+      notes.forEach((hz, i) => {
+        this.playSteelPan(hz, baseDelay + i * 0.068, 0.46, 0.88 * winBoost);
+        this.playLunarBell(hz * 2, baseDelay + i * 0.068 + 0.02, 0.42, 0.56 * winBoost);
+      });
+      return;
+    }
+
+    if (hasLunar && hasTemple) {
+      this.playDrumHit(164.81, baseDelay, 0.2, 0.92 * winBoost);
+      this.playDrumHit(246.94, baseDelay + 0.09, 0.24, 0.98 * winBoost);
+      const notes = pickTier(
+        [523.25, 659.25, 783.99],
+        [523.25, 659.25, 783.99, 1046.5],
+        [523.25, 659.25, 739.99, 783.99, 1046.5]
+      );
+      notes.forEach((hz, i) => this.playLunarBell(hz, baseDelay + i * 0.07, 0.48, 0.9 * winBoost));
+      [261.63, 392.0, 523.25].forEach((hz, i) =>
+        this.playChoirNote(hz, baseDelay + 0.08 + i * 0.04, 0.95, 0.82 * winBoost)
+      );
+      return;
+    }
+
+    if (hasLunar && hasDesert) {
+      const notes = pickTier(
+        [293.66, 349.23, 440.0],
+        [293.66, 349.23, 440.0, 587.33],
+        [293.66, 369.99, 440.0, 587.33, 739.99]
+      );
+      notes.forEach((hz, i) => {
+        this.playOudPluck(hz, baseDelay + i * 0.07, 0.44, 0.92 * winBoost);
+        this.playLunarBell(hz * 2, baseDelay + i * 0.07 + 0.02, 0.42, 0.56 * winBoost);
+      });
+      return;
+    }
+
+    if (hasLunar && hasMines) {
+      const notes = pickTier(
+        [196.0, 233.08, 293.66],
+        [196.0, 233.08, 293.66, 392.0],
+        [196.0, 246.94, 293.66, 392.0, 493.88]
+      );
+      notes.forEach((hz, i) => {
+        this.playMinesPluck(hz, baseDelay + i * 0.07, 0.4, 0.88 * winBoost);
+        this.playLunarBell(hz * 2, baseDelay + i * 0.07 + 0.02, 0.42, 0.58 * winBoost);
+      });
+      return;
+    }
+
+    if (hasLunar && hasForest) {
+      this.playViolinNote(392.0, baseDelay + 0.02, 0.9, 0.86 * winBoost);
+      const notes = pickTier(
+        [392.0, 493.88, 587.33],
+        [392.0, 493.88, 587.33, 783.99],
+        [392.0, 493.88, 587.33, 783.99, 987.77]
+      );
+      notes.forEach((hz, i) => {
+        this.playFluteNote(hz, baseDelay + i * 0.072, 0.38, 0.88 * winBoost);
+        this.playLunarBell(hz * 2, baseDelay + i * 0.072 + 0.02, 0.38, 0.5 * winBoost);
+      });
+      return;
+    }
+
+    if (hasLunar && hasSwamp) {
+      const notes = pickTier(
+        [329.63, 392.0, 493.88],
+        [329.63, 392.0, 493.88, 659.25],
+        [329.63, 415.3, 493.88, 659.25, 830.61]
+      );
+      notes.forEach((hz, i) => {
+        this.playSwampWood(hz, baseDelay + i * 0.07, 0.4, 0.9 * winBoost);
+        this.playLunarBell(hz * 2, baseDelay + i * 0.07 + 0.02, 0.4, 0.56 * winBoost);
+      });
+      return;
+    }
+
     // Single-biome win cadences
     if (hasIce) {
       const notes = pickTier(
@@ -958,6 +1183,26 @@ class SoundEngine {
         [196.0, 246.94, 293.66, 392.0, 493.88] // Picardy G major lift
       );
       notes.forEach((hz, i) => this.playMinesPluck(hz, baseDelay + i * 0.072, 0.44, winBoost));
+      return;
+    }
+
+    if (hasLunar) {
+      const notes = pickTier(
+        [523.25, 659.25, 783.99],
+        [523.25, 659.25, 783.99, 1046.5],
+        [523.25, 659.25, 739.99, 783.99, 1046.5] // C Lydian #4 cosmic lift
+      );
+      notes.forEach((hz, i) => this.playLunarBell(hz, baseDelay + i * 0.07, 0.52, winBoost));
+      return;
+    }
+
+    if (hasHive) {
+      const notes = pickTier(
+        [466.16, 587.33, 698.46],
+        [466.16, 587.33, 698.46, 932.33],
+        [466.16, 587.33, 698.46, 932.33, 1174.66]
+      );
+      notes.forEach((hz, i) => this.playHiveKalimba(hz, baseDelay + i * 0.068, 0.46, winBoost));
       return;
     }
 

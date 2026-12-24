@@ -1,5 +1,5 @@
 export type Direction = 'U' | 'D' | 'L' | 'R';
-export type GameMode = 'classic' | 'ice';
+export type GameMode = 'classic' | 'ice' | 'lunar';
 export type Biome =
   | 'caves'
   | 'ice'
@@ -8,7 +8,9 @@ export type Biome =
   | 'desert'
   | 'swamp'
   | 'tidepool'
-  | 'mines';
+  | 'mines'
+  | 'lunar'
+  | 'hive';
 
 export interface LevelData {
   id: number;
@@ -129,6 +131,8 @@ export interface CustomGenParams {
   currents?: boolean;
   /** Optional Mines pushable stone boulder */
   boulder?: boolean;
+  /** Optional Hive crowded board (packed neutral ○ dots steered by 1-3 empty gaps) */
+  crowded?: boolean;
 }
 
 export interface CustomGenResult {

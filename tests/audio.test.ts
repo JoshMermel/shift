@@ -28,6 +28,8 @@ const EXPECTED_KEY_PCS: Record<Biome, number[]> = {
   swamp: [4, 6, 7, 9, 11, 2], // E Dorian hexatonic: E F# G A B D
   tidepool: [5, 7, 9, 0, 2], // F major pentatonic: F G A C D
   mines: [7, 10, 0, 2, 5], // G minor pentatonic: G Bb C D F
+  lunar: [0, 2, 4, 6, 7, 9, 11], // C Lydian: C D E F# G A B
+  hive: [10, 0, 2, 5, 7], // Bb major pentatonic: Bb C D F G
 };
 
 interface MockParam {

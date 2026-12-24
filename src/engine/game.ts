@@ -85,7 +85,7 @@ function stepLevelLinked(
   const canMove = new Uint8Array(units.length);
   const stationaryOcc = new Uint8Array(nCells);
 
-  const maxTicks = mode === 'ice' ? size - 1 : 1;
+  const maxTicks = mode === 'ice' ? size - 1 : mode === 'lunar' ? 2 : 1;
   for (let tick = 0; tick < maxTicks; tick++) {
     canMove.fill(1);
     for (let u = 0; u < units.length; u++) {
@@ -255,8 +255,9 @@ export function stepLevel(
     let c = p.pos % size;
     let slid = 0;
 
-    if (mode === 'ice') {
-      while (true) {
+    if (mode === 'ice' || mode === 'lunar') {
+      const stepCap = mode === 'lunar' ? 2 : size;
+      while (slid < stepCap) {
         const nr = r + dr;
         const nc = c + dc;
         if (nr < 0 || nr >= size || nc < 0 || nc >= size) break;
@@ -802,7 +803,7 @@ function computeLinkedHint(
     expandAnchorsToPos(anchors);
     for (let u = 0; u < nUnits; u++) nextAnchors[u] = anchors[u];
 
-    const maxTicks = mode === 'ice' ? size - 1 : 1;
+    const maxTicks = mode === 'ice' ? size - 1 : mode === 'lunar' ? 2 : 1;
     for (let tick = 0; tick < maxTicks; tick++) {
       canMove.fill(1);
       for (let u = 0; u < nUnits; u++) {
@@ -866,7 +867,7 @@ function computeLinkedHint(
   const startKey = packUnits(startAnchors, startCmask);
   if (isSolvedAnchors(startAnchors)) return { status: 'solved' };
 
-  if (mode === 'ice') {
+  if (mode === 'ice' || mode === 'lunar') {
     const firstDir = new Map<number, Direction>();
     const visited = new Set<number>([startKey]);
     const queue: number[] = [startKey];
@@ -1059,8 +1060,9 @@ function computeCrackedHint(
       const i = order[k];
       let r = Math.floor(arr[i] / size);
       let c = arr[i] % size;
-      if (mode === 'ice') {
-        while (true) {
+      if (mode === 'ice' || mode === 'lunar') {
+        const stepCap = mode === 'lunar' ? 2 : size;
+        for (let step = 0; step < stepCap; step++) {
           const nr = r + dr;
           const nc = c + dc;
           if (nr < 0 || nr >= size || nc < 0 || nc >= size) break;
@@ -1097,7 +1099,7 @@ function computeCrackedHint(
     return res;
   };
 
-  if (mode === 'ice') {
+  if (mode === 'ice' || mode === 'lunar') {
     const firstDir = new Map<number, Direction>();
     const visited = new Set<number>([startKey]);
     const queue: number[] = [startKey];
@@ -1226,8 +1228,9 @@ function computePadsHint(
       const i = order[k];
       let r = Math.floor(arr[i] / size);
       let c = arr[i] % size;
-      if (mode === 'ice') {
-        while (true) {
+      if (mode === 'ice' || mode === 'lunar') {
+        const stepCap = mode === 'lunar' ? 2 : size;
+        for (let step = 0; step < stepCap; step++) {
           const nr = r + dr;
           const nc = c + dc;
           if (nr < 0 || nr >= size || nc < 0 || nc >= size) break;
@@ -1269,7 +1272,7 @@ function computePadsHint(
     return res;
   };
 
-  if (mode === 'ice') {
+  if (mode === 'ice' || mode === 'lunar') {
     const firstDir = new Map<number, Direction>();
     const visited = new Set<number>([startKey]);
     const queue: number[] = [startKey];
@@ -1401,8 +1404,9 @@ function computeCurrentsHint(
       const i = order[k];
       let r = Math.floor(arr[i] / size);
       let c = arr[i] % size;
-      if (mode === 'ice') {
-        while (true) {
+      if (mode === 'ice' || mode === 'lunar') {
+        const stepCap = mode === 'lunar' ? 2 : size;
+        for (let step = 0; step < stepCap; step++) {
           const nr = r + dr;
           const nc = c + dc;
           if (nr < 0 || nr >= size || nc < 0 || nc >= size) break;
@@ -1582,8 +1586,9 @@ function computeBouldersHint(
       const i = order[k];
       let r = Math.floor(arr[i] / size);
       let c = arr[i] % size;
-      if (mode === 'ice') {
-        while (true) {
+      if (mode === 'ice' || mode === 'lunar') {
+        const stepCap = mode === 'lunar' ? 2 : size;
+        for (let step = 0; step < stepCap; step++) {
           const nr = r + dr;
           const nc = c + dc;
           if (nr < 0 || nr >= size || nc < 0 || nc >= size) break;
@@ -1640,7 +1645,7 @@ function computeBouldersHint(
     return res;
   };
 
-  if (mode === 'ice') {
+  if (mode === 'ice' || mode === 'lunar') {
     const firstDir = new Map<number, Direction>();
     const visited = new Set<number>([startKey]);
     const queue: number[] = [startKey];
@@ -1750,8 +1755,17 @@ export function computeOptimalHintDetailed(
     const cur = boulders ?? level.boulders;
     return computeBouldersHint(level, currentPawns, mode, cur, maxNodes);
   }
+  const nCellsCheck = level.size * level.size;
+  const numNeutralCheck = currentPawns.filter((p) => p.color < 0).length;
+  const numEmptyCheck = nCellsCheck - level.walls.length - currentPawns.length;
+  if (numNeutralCheck > numEmptyCheck && numEmptyCheck >= 1) {
+    return computeCrowdedHint(level, currentPawns, mode, maxNodes);
+  }
   if (mode === 'ice') {
     return computeIceHint(level, currentPawns, maxNodes);
+  }
+  if (mode === 'lunar') {
+    return computeLunarHint(level, currentPawns, maxNodes);
   }
 
   const bits = level.size <= 5 ? 5 : 6;
@@ -1867,6 +1881,248 @@ export function computeOptimalHintDetailed(
     }
   }
   return hitCap ? { status: 'unknown' } : { status: 'unsolvable' };
+}
+
+/**
+ * Complement-packing exact BFS for crowded Hive boards where neutral ○ dots
+ * outnumber empty cells: encodes `(coloredPawnPositions, sortedEmptyCellPositions)`
+ * in <= 30 bits. Supports Classic, Lunar (2-step), and Ice modes.
+ */
+function computeCrowdedHint(
+  level: LevelData,
+  currentPawns: PawnState[],
+  mode: GameMode,
+  maxNodes: number
+): HintResult {
+  const size = level.size;
+  const nCells = size * size;
+  const bits = size <= 5 ? 5 : 6;
+  const cellMask = (1 << bits) - 1;
+
+  const walls = new Uint8Array(nCells);
+  for (const w of level.walls) walls[w] = 1;
+
+  const colored = currentPawns.filter((p) => p.color >= 0).sort((a, b) => a.color - b.color || a.id - b.id);
+  const nColored = colored.length;
+  const occInit = new Uint8Array(nCells);
+  for (const p of currentPawns) occInit[p.pos] = 1;
+  const startEmpty: number[] = [];
+  for (let i = 0; i < nCells; i++) {
+    if (!walls[i] && !occInit[i]) startEmpty.push(i);
+  }
+  const nEmpty = startEmpty.length;
+  if ((nColored + nEmpty) * bits > 30) return { status: 'unknown' };
+
+  const coloredGroups: [number, number][] = [];
+  let gi = 0;
+  while (gi < nColored) {
+    let gj = gi + 1;
+    while (gj < nColored && colored[gj].color === colored[gi].color) gj++;
+    coloredGroups.push([gi, gj]);
+    gi = gj;
+  }
+
+  const goalsSorted = level.goals.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const goalArr = goalsSorted.map((g) => g[1]);
+  for (const [l, r] of coloredGroups) {
+    for (let i = l + 1; i < r; i++) {
+      const v = goalArr[i];
+      let j = i - 1;
+      while (j >= l && goalArr[j] > v) {
+        goalArr[j + 1] = goalArr[j];
+        j--;
+      }
+      goalArr[j + 1] = v;
+    }
+  }
+  let goalKey = 0;
+  for (let i = 0; i < nColored; i++) goalKey |= goalArr[i] << (bits * i);
+  const coloredMask = (1 << (bits * nColored)) - 1;
+
+  const pack = (cArr: number[], eArr: number[]): number => {
+    for (const [l, r] of coloredGroups) {
+      for (let i = l + 1; i < r; i++) {
+        const v = cArr[i];
+        let j = i - 1;
+        while (j >= l && cArr[j] > v) {
+          cArr[j + 1] = cArr[j];
+          j--;
+        }
+        cArr[j + 1] = v;
+      }
+    }
+    for (let i = 1; i < nEmpty; i++) {
+      const v = eArr[i];
+      let j = i - 1;
+      while (j >= 0 && eArr[j] > v) {
+        eArr[j + 1] = eArr[j];
+        j--;
+      }
+      eArr[j + 1] = v;
+    }
+    let key = 0;
+    for (let i = 0; i < nColored; i++) key |= cArr[i] << (bits * i);
+    for (let i = 0; i < nEmpty; i++) key |= eArr[i] << (bits * (nColored + i));
+    return key;
+  };
+
+  const cBuf = colored.map((p) => p.pos);
+  const eBuf = startEmpty.slice();
+  const startKey = pack(cBuf, eBuf);
+  if ((startKey & coloredMask) === goalKey) return { status: 'solved' };
+
+  const cell = new Int8Array(nCells);
+  const line = new Int8Array(size);
+  const nextC = new Array<number>(nColored);
+  const nextE = new Array<number>(nEmpty);
+  const maxStep = mode === 'ice' ? size : mode === 'lunar' ? 2 : 1;
+
+  const processLine = (r0: number, c0: number, sr: number, sc: number) => {
+    let len = 0;
+    let r = r0;
+    let c = c0;
+    while (r >= 0 && r < size && c >= 0 && c < size) {
+      line[len++] = r * size + c;
+      r += sr;
+      c += sc;
+    }
+    let i = 0;
+    while (i < len) {
+      if (cell[line[i]] === -2) {
+        i++;
+        continue;
+      }
+      const s = i;
+      while (i < len && cell[line[i]] !== -2) i++;
+      const e = i;
+      if (maxStep >= size) {
+        let w = s;
+        for (let k = s; k < e; k++) {
+          const tok = cell[line[k]];
+          if (tok !== -1) {
+            cell[line[k]] = -1;
+            cell[line[w++]] = tok;
+          }
+        }
+      } else {
+        for (let step = 0; step < maxStep; step++) {
+          for (let k = s + 1; k < e; k++) {
+            if (cell[line[k]] !== -1 && cell[line[k - 1]] === -1) {
+              cell[line[k - 1]] = cell[line[k]];
+              cell[line[k]] = -1;
+            }
+          }
+        }
+      }
+    }
+  };
+
+  const stepPacked = (key: number, dir: Direction): number => {
+    for (let i = 0; i < nCells; i++) cell[i] = walls[i] ? -2 : 99;
+    for (let i = 0; i < nEmpty; i++) cell[(key >>> (bits * (nColored + i))) & cellMask] = -1;
+    for (let i = 0; i < nColored; i++) cell[(key >>> (bits * i)) & cellMask] = i;
+
+    if (dir === 'U') for (let c = 0; c < size; c++) processLine(0, c, 1, 0);
+    else if (dir === 'D') for (let c = 0; c < size; c++) processLine(size - 1, c, -1, 0);
+    else if (dir === 'L') for (let r = 0; r < size; r++) processLine(r, 0, 0, 1);
+    else for (let r = 0; r < size; r++) processLine(r, size - 1, 0, -1);
+
+    let ek = 0;
+    for (let i = 0; i < nCells; i++) {
+      const tok = cell[i];
+      if (tok === -1) nextE[ek++] = i;
+      else if (tok >= 0 && tok < nColored) nextC[tok] = i;
+    }
+    return pack(nextC, nextE);
+  };
+
+  const visited = new Set<number>([startKey]);
+  const q: number[] = [startKey];
+  const firstDir: (Direction | null)[] = [null];
+  let qh = 0;
+
+  while (qh < q.length) {
+    const u = q[qh];
+    const fd = firstDir[qh];
+    qh++;
+    if (visited.size >= maxNodes) return { status: 'unknown' };
+    for (const dir of ALL_DIRECTIONS) {
+      const v = stepPacked(u, dir);
+      if (v === u || visited.has(v)) continue;
+      const nextFd = fd ?? dir;
+      if ((v & coloredMask) === goalKey) return { status: 'move', dir: nextFd };
+      visited.add(v);
+      q.push(v);
+      firstDir.push(nextFd);
+    }
+  }
+  return { status: 'unsolvable' };
+}
+
+/**
+ * Exact BFS for Lunar Gravity (2-step) mode on plain/neutral boards.
+ */
+function computeLunarHint(level: LevelData, currentPawns: PawnState[], maxNodes: number): HintResult {
+  const bits = level.size <= 5 ? 5 : 6;
+  const ctx = prepareSolverContext(level, currentPawns, bits);
+  const { size, nCells, nPawns, nColored, coloredMask, walls, startArr, goalArr, pack, unpack } = ctx;
+
+  const startKey = pack(startArr);
+  let goalKey = 0;
+  for (let i = 0; i < nColored; i++) goalKey |= goalArr[i] << (bits * i);
+  if ((startKey & coloredMask) === goalKey) return { status: 'solved' };
+
+  const occ = new Uint8Array(nCells);
+  const order = new Array<number>(nPawns);
+  const nxt = new Array<number>(nPawns);
+  const uArr = new Array<number>(nPawns);
+
+  const stepPacked = (arr: number[], dir: Direction): number => {
+    const [dr, dc] = DIR_DELTA[dir];
+    sortOrderInPlace(order, arr, size, dr, dc);
+    occ.fill(0);
+    for (let k = 0; k < nPawns; k++) {
+      const i = order[k];
+      let r = Math.floor(arr[i] / size);
+      let c = arr[i] % size;
+      for (let s = 0; s < 2; s++) {
+        const nr = r + dr;
+        const nc = c + dc;
+        if (nr < 0 || nr >= size || nc < 0 || nc >= size) break;
+        const np = nr * size + nc;
+        if (walls[np] || occ[np]) break;
+        r = nr;
+        c = nc;
+      }
+      const fp = r * size + c;
+      occ[fp] = 1;
+      nxt[i] = fp;
+    }
+    return pack(nxt);
+  };
+
+  const visited = new Set<number>([startKey]);
+  const q: number[] = [startKey];
+  const firstDir: (Direction | null)[] = [null];
+  let qh = 0;
+
+  while (qh < q.length) {
+    const u = q[qh];
+    const fd = firstDir[qh];
+    qh++;
+    if (visited.size >= maxNodes) return { status: 'unknown' };
+    unpack(u, uArr);
+    for (const dir of ALL_DIRECTIONS) {
+      const v = stepPacked(uArr, dir);
+      if (v === u || visited.has(v)) continue;
+      const nextFd = fd ?? dir;
+      if ((v & coloredMask) === goalKey) return { status: 'move', dir: nextFd };
+      visited.add(v);
+      q.push(v);
+      firstDir.push(nextFd);
+    }
+  }
+  return { status: 'unsolvable' };
 }
 
 export function computeOptimalHint(
