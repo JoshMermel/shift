@@ -442,7 +442,7 @@ export function renderCustomBody(
     ? 'Available on 4×4+ boards'
     : activeGimmickNames.length > 0
       ? activeGimmickNames.join(' + ')
-      : 'Optional · Vines+Bricks or Currents+Boulder combine';
+      : 'Optional · Vines+Bricks, Currents+Boulder, or Hive+Vines';
   const gimmicksPills = `<div class="gimmick-pills" role="group" aria-label="Gimmicks">${gimmickDefs
     .map((g) => {
       const active = Boolean(p[g.key]);
@@ -602,9 +602,11 @@ export function renderCustomBody(
         return;
       }
       if (key === 'crowded') {
-        opts.onUpdate({ crowded: true, vines: false, cracked: false, pads: false, currents: false, boulder: false }, true);
-      } else if (key === 'vines' || key === 'cracked') {
-        opts.onUpdate({ [key]: true, pads: false, currents: false, boulder: false, crowded: false }, true);
+        opts.onUpdate({ crowded: true, cracked: false, pads: false, currents: false, boulder: false }, true);
+      } else if (key === 'vines') {
+        opts.onUpdate({ vines: true, pads: false, currents: false, boulder: false }, true);
+      } else if (key === 'cracked') {
+        opts.onUpdate({ cracked: true, pads: false, currents: false, boulder: false, crowded: false }, true);
       } else if (key === 'pads') {
         opts.onUpdate({ pads: true, vines: false, cracked: false, currents: false, boulder: false, crowded: false }, true);
       } else {

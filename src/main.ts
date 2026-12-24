@@ -1294,12 +1294,21 @@ class ShiftApp {
       const hasBoulders = Boolean(level.boulders && level.boulders.length > 0);
       const modePrefix = book.mode === 'ice' ? 'Dots slide · ' : book.mode === 'lunar' ? 'Leap 2 · ' : '';
       if (isHive) {
-        ruleNote =
-          book.mode === 'ice'
-            ? 'Dots slide · gaps merge on ice'
-            : book.mode === 'lunar'
-              ? 'Leap 2 · steer empty gaps'
-              : 'Steer empty gaps to shift colored dots';
+        if (hasLinks) {
+          ruleNote =
+            book.mode === 'ice'
+              ? 'Dots slide · align 2 gaps for vine pair'
+              : book.mode === 'lunar'
+                ? 'Leap 2 · align 2 gaps for vine pair'
+                : 'Align 2 empty gaps to shift the vine pair';
+        } else {
+          ruleNote =
+            book.mode === 'ice'
+              ? 'Dots slide · gaps merge on ice'
+              : book.mode === 'lunar'
+                ? 'Leap 2 · steer empty gaps'
+                : 'Steer empty gaps to shift colored dots';
+        }
       } else if (hasLinks && hasCracked) ruleNote = 'Linked dots · bricks break on impact';
       else if (hasNeutral && hasCracked) ruleNote = '○ has no goal · bricks break on impact';
       else if (hasBoulders && hasCurrents) ruleNote = 'Push boulders · currents drift dots & boulders';

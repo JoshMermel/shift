@@ -39,8 +39,8 @@ const allBooks: BookData[] = [
   ...hiveCampaign.books,
 ];
 
-describe('SHIFT 10-biome campaign integrity (64 books · 5,650 levels)', () => {
-  it('contains 64 unique-ID books across 10 biomes (10 Intro × 25 + 54 main × 100 = 5,650 total)', () => {
+describe('SHIFT 10-biome campaign integrity (65 books · 5,750 levels)', () => {
+  it('contains 65 unique-ID books across 10 biomes (10 Intro × 25 + 55 main × 100 = 5,750 total)', () => {
     expect(cavesCampaign.books).toHaveLength(8);
     expect(iceCampaign.books).toHaveLength(13);
     expect(forestCampaign.books).toHaveLength(5);
@@ -50,8 +50,8 @@ describe('SHIFT 10-biome campaign integrity (64 books · 5,650 levels)', () => {
     expect(tidePoolCampaign.books).toHaveLength(3);
     expect(minesCampaign.books).toHaveLength(4);
     expect(lunarCampaign.books).toHaveLength(12);
-    expect(hiveCampaign.books).toHaveLength(8);
-    expect(allBooks).toHaveLength(64);
+    expect(hiveCampaign.books).toHaveLength(9);
+    expect(allBooks).toHaveLength(65);
 
     const seenIds = new Set<number>();
     let total = 0;
@@ -65,10 +65,10 @@ describe('SHIFT 10-biome campaign integrity (64 books · 5,650 levels)', () => {
       expect(book.colors, `book ${book.id} colors`).toBe(inferredColors);
       total += book.levels.length;
     }
-    expect(total).toBe(5650);
+    expect(total).toBe(5750);
   });
 
-  it('live optimal hint solver matches stored `opt` across all 64 books', () => {
+  it('live optimal hint solver matches stored `opt` across all 65 books', () => {
     for (const book of allBooks) {
       for (const lv of book.levels) {
         let pawns = createInitialPawns(lv);
@@ -498,6 +498,7 @@ describe('Engine invariants, tri-state hints & stepLevel-only BFS differential v
       { mode: 'classic', size: 4, numPawns: 2, numColors: 2, numNeutral: 0, lengthPreset: 'short', exactLength: 5, crowded: true },
       { mode: 'ice', size: 4, numPawns: 2, numColors: 2, numNeutral: 0, lengthPreset: 'short', exactLength: 5, crowded: true },
       { mode: 'lunar', size: 4, numPawns: 2, numColors: 2, numNeutral: 0, lengthPreset: 'short', exactLength: 5, crowded: true },
+      { mode: 'classic', size: 4, numPawns: 3, numColors: 3, numNeutral: 0, lengthPreset: 'short', exactLength: 5, crowded: true, vines: true },
     ];
     for (let i = 0; i < customRecipes.length; i++) {
       const res = generateCustomLevel(customRecipes[i], { seed: 9900 + i, timeBudgetMs: 600 });
@@ -715,6 +716,10 @@ describe('On-the-fly custom level generator', () => {
     {
       name: 'Lunar 4x4 Crowded Lunar Hive',
       params: { mode: 'lunar', size: 4, numPawns: 2, numColors: 2, numNeutral: 0, lengthPreset: 'medium', exactLength: 8, crowded: true },
+    },
+    {
+      name: 'Classic 4x4 Tangled Hive (Hive + Vines)',
+      params: { mode: 'classic', size: 4, numPawns: 3, numColors: 3, numNeutral: 0, lengthPreset: 'medium', exactLength: 8, crowded: true, vines: true },
     },
   ];
 

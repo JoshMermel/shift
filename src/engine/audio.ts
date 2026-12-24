@@ -65,6 +65,7 @@ export function resolvePrimaryAudioBiome(biomes: Biome | Biome[]): Biome {
   if (list.includes('ice') && list.includes('forest')) return 'ice';
   if (list.includes('ice') && list.includes('temple')) return 'ice';
   if (list.includes('ice') && list.includes('desert')) return 'desert';
+  if (list.includes('hive') && list.includes('forest')) return 'forest';
   if (list.includes('hive') && list.includes('ice')) return 'hive';
   if (list.includes('hive') && list.includes('lunar')) return 'hive';
   if (list.includes('lunar') && list.includes('tidepool')) return 'tidepool';
@@ -573,6 +574,14 @@ class SoundEngine {
       return;
     }
 
+    if (hasHive && hasForest) {
+      const hz = scaleNote('forest', deg);
+      this.playHiveKalimba(hz, 0, 0.24, 0.82);
+      this.playFluteNote(hz, 0.01, 0.24, 0.72);
+      if (newlySeated) this.playViolinNote(scaleNote('forest', deg - 2), 0.025, 0.38, 0.8);
+      return;
+    }
+
     if (hasHive && hasIce) {
       const hz = scaleNote('hive', deg);
       this.playHiveKalimba(hz, 0, 0.24, 0.88);
@@ -991,6 +1000,20 @@ class SoundEngine {
       notes.forEach((hz, i) => {
         this.playOudPluck(hz, baseDelay + i * 0.07, 0.44, 0.92 * winBoost);
         this.playIceNote(hz * 2, baseDelay + i * 0.07 + 0.02, 0.36, 0.6 * winBoost);
+      });
+      return;
+    }
+
+    if (hasHive && hasForest) {
+      this.playViolinNote(392.0, baseDelay + 0.02, 0.9, 0.86 * winBoost);
+      const notes = pickTier(
+        [392.0, 493.88, 587.33],
+        [392.0, 493.88, 587.33, 783.99],
+        [392.0, 493.88, 587.33, 783.99, 987.77]
+      );
+      notes.forEach((hz, i) => {
+        this.playHiveKalimba(hz, baseDelay + i * 0.07, 0.4, 0.82 * winBoost);
+        this.playFluteNote(hz, baseDelay + i * 0.07 + 0.02, 0.36, 0.76 * winBoost);
       });
       return;
     }

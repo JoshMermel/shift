@@ -1735,6 +1735,21 @@ export function computeOptimalHintDetailed(
   if (activeBoulders && activeBoulders.length > 1) {
     return { status: 'unknown' };
   }
+  const nCellsCheck = level.size * level.size;
+  const numNeutralCheck = currentPawns.filter((p) => p.color < 0).length;
+  const numEmptyCheck = nCellsCheck - level.walls.length - currentPawns.length;
+  const hasBoardGimmicks = Boolean(
+    (level.cracked && level.cracked.length > 0) ||
+      (level.pads && level.pads.length > 0) ||
+      (level.currents && level.currents.length > 0) ||
+      (level.boulders && level.boulders.length > 0)
+  );
+  if (!hasBoardGimmicks && numNeutralCheck > numEmptyCheck && numEmptyCheck >= 1) {
+    if (level.links && level.links.length > 0) {
+      return computeCrowdedLinkedHint(level, currentPawns, mode, maxNodes);
+    }
+    return computeCrowdedHint(level, currentPawns, mode, maxNodes);
+  }
   if (level.links && level.links.length > 0) {
     return computeLinkedHint(level, currentPawns, mode, maxNodes, intactCracked);
   }
@@ -1754,12 +1769,6 @@ export function computeOptimalHintDetailed(
   if (level.boulders && level.boulders.length > 0) {
     const cur = boulders ?? level.boulders;
     return computeBouldersHint(level, currentPawns, mode, cur, maxNodes);
-  }
-  const nCellsCheck = level.size * level.size;
-  const numNeutralCheck = currentPawns.filter((p) => p.color < 0).length;
-  const numEmptyCheck = nCellsCheck - level.walls.length - currentPawns.length;
-  if (numNeutralCheck > numEmptyCheck && numEmptyCheck >= 1) {
-    return computeCrowdedHint(level, currentPawns, mode, maxNodes);
   }
   if (mode === 'ice') {
     return computeIceHint(level, currentPawns, maxNodes);
@@ -2051,6 +2060,207 @@ function computeCrowdedHint(
       if (v === u || visited.has(v)) continue;
       const nextFd = fd ?? dir;
       if ((v & coloredMask) === goalKey) return { status: 'move', dir: nextFd };
+      visited.add(v);
+      q.push(v);
+      firstDir.push(nextFd);
+    }
+  }
+  return { status: 'unsolvable' };
+}
+
+/**
+ * Complement-packing exact BFS for Hive + Forest (crowded board + rigid vine-linked
+ * pair): packs `(linkAnchor, freeColoredPositions..., sortedEmptyCells...)` in <= 30 bits.
+ */
+function computeCrowdedLinkedHint(
+  level: LevelData,
+  currentPawns: PawnState[],
+  mode: GameMode,
+  maxNodes: number
+): HintResult {
+  const links = level.links;
+  if (!links || links.length !== 1) return { status: 'unknown' };
+  const size = level.size;
+  const nCells = size * size;
+  const bits = size <= 5 ? 5 : 6;
+  const cellMask = (1 << bits) - 1;
+
+  const walls = new Uint8Array(nCells);
+  for (const w of level.walls) walls[w] = 1;
+
+  const [aIdx, bIdx] = links[0];
+  const pawnA = currentPawns[aIdx];
+  const pawnB = currentPawns[bIdx];
+  if (!pawnA || !pawnB) return { status: 'unknown' };
+  const linkOffset = pawnB.pos - pawnA.pos;
+
+  const freeColored = currentPawns.filter((_, idx) => idx !== aIdx && idx !== bIdx && currentPawns[idx].color >= 0);
+  const nFree = freeColored.length;
+  const occInit = new Uint8Array(nCells);
+  for (const p of currentPawns) occInit[p.pos] = 1;
+  const startEmpty: number[] = [];
+  for (let i = 0; i < nCells; i++) {
+    if (!walls[i] && !occInit[i]) startEmpty.push(i);
+  }
+  const nEmpty = startEmpty.length;
+  if ((1 + nFree + nEmpty) * bits > 30) return { status: 'unknown' };
+
+  const goalsByColor = new Map<number, Set<number>>();
+  for (const [col, pos] of level.goals) {
+    let set = goalsByColor.get(col);
+    if (!set) {
+      set = new Set<number>();
+      goalsByColor.set(col, set);
+    }
+    set.add(pos);
+  }
+
+  const isSolvedState = (anchor: number, freeArr: number[]): boolean => {
+    if (pawnA.color >= 0 && !goalsByColor.get(pawnA.color)?.has(anchor)) return false;
+    if (pawnB.color >= 0 && !goalsByColor.get(pawnB.color)?.has(anchor + linkOffset)) return false;
+    for (let i = 0; i < nFree; i++) {
+      if (!goalsByColor.get(freeColored[i].color)?.has(freeArr[i])) return false;
+    }
+    return true;
+  };
+
+  const pack = (anchor: number, freeArr: number[], eArr: number[]): number => {
+    for (let i = 1; i < nEmpty; i++) {
+      const v = eArr[i];
+      let j = i - 1;
+      while (j >= 0 && eArr[j] > v) {
+        eArr[j + 1] = eArr[j];
+        j--;
+      }
+      eArr[j + 1] = v;
+    }
+    let key = anchor;
+    for (let i = 0; i < nFree; i++) key |= freeArr[i] << (bits * (1 + i));
+    for (let i = 0; i < nEmpty; i++) key |= eArr[i] << (bits * (1 + nFree + i));
+    return key;
+  };
+
+  const startFree = freeColored.map((p) => p.pos);
+  if (isSolvedState(pawnA.pos, startFree)) return { status: 'solved' };
+  const startKey = pack(pawnA.pos, startFree, startEmpty.slice());
+
+  const cellType = new Int8Array(nCells);
+  const unitA = new Int16Array(nCells);
+  const unitB = new Int16Array(nCells);
+  const unitTag = new Int8Array(nCells);
+  const canMove = new Uint8Array(nCells);
+  const statOcc = new Uint8Array(nCells);
+  const occOut = new Uint8Array(nCells);
+  const nextFree = new Array<number>(nFree);
+  const nextE = new Array<number>(nEmpty);
+  const maxTicks = mode === 'ice' ? size - 1 : mode === 'lunar' ? 2 : 1;
+
+  const stepPacked = (key: number, dir: Direction): number => {
+    const [dr, dc] = DIR_DELTA[dir];
+    const stepOff = dr * size + dc;
+    const anchor = key & cellMask;
+    const p1 = anchor + linkOffset;
+
+    for (let i = 0; i < nCells; i++) cellType[i] = walls[i] ? -2 : 99;
+    for (let i = 0; i < nEmpty; i++) cellType[(key >>> (bits * (1 + nFree + i))) & cellMask] = -1;
+    cellType[anchor] = 0;
+    cellType[p1] = 1;
+    for (let i = 0; i < nFree; i++) cellType[(key >>> (bits * (1 + i))) & cellMask] = 2 + i;
+
+    let nUnits = 1;
+    unitA[0] = anchor;
+    unitB[0] = p1;
+    unitTag[0] = 0;
+    for (let i = 0; i < nCells; i++) {
+      if (cellType[i] >= 2) {
+        unitA[nUnits] = i;
+        unitB[nUnits] = -1;
+        unitTag[nUnits] = cellType[i];
+        nUnits++;
+      }
+    }
+
+    for (let tick = 0; tick < maxTicks; tick++) {
+      for (let u = 0; u < nUnits; u++) canMove[u] = 1;
+      for (let u = 0; u < nUnits; u++) {
+        const a = unitA[u];
+        const nr = Math.floor(a / size) + dr;
+        const nc = (a % size) + dc;
+        if (nr < 0 || nr >= size || nc < 0 || nc >= size || walls[nr * size + nc]) {
+          canMove[u] = 0;
+          continue;
+        }
+        const b = unitB[u];
+        if (b >= 0) {
+          const br = Math.floor(b / size) + dr;
+          const bc = (b % size) + dc;
+          if (br < 0 || br >= size || bc < 0 || bc >= size || walls[br * size + bc]) {
+            canMove[u] = 0;
+          }
+        }
+      }
+      let ch = true;
+      while (ch) {
+        ch = false;
+        statOcc.fill(0);
+        for (let u = 0; u < nUnits; u++) {
+          if (!canMove[u]) {
+            statOcc[unitA[u]] = 1;
+            if (unitB[u] >= 0) statOcc[unitB[u]] = 1;
+          }
+        }
+        for (let u = 0; u < nUnits; u++) {
+          if (!canMove[u]) continue;
+          if (statOcc[unitA[u] + stepOff] || (unitB[u] >= 0 && statOcc[unitB[u] + stepOff])) {
+            canMove[u] = 0;
+            ch = true;
+          }
+        }
+      }
+      let any = false;
+      for (let u = 0; u < nUnits; u++) {
+        if (!canMove[u]) continue;
+        any = true;
+        unitA[u] += stepOff;
+        if (unitB[u] >= 0) unitB[u] += stepOff;
+      }
+      if (!any) break;
+    }
+
+    occOut.fill(0);
+    const nxtAnchor = unitA[0];
+    occOut[unitA[0]] = 1;
+    occOut[unitB[0]] = 1;
+    for (let u = 1; u < nUnits; u++) {
+      const p = unitA[u];
+      occOut[p] = 1;
+      const tag = unitTag[u];
+      if (tag >= 2 && tag < 99) nextFree[tag - 2] = p;
+    }
+    let ek = 0;
+    for (let i = 0; i < nCells; i++) {
+      if (!walls[i] && !occOut[i]) nextE[ek++] = i;
+    }
+    return pack(nxtAnchor, nextFree, nextE);
+  };
+
+  const visited = new Set<number>([startKey]);
+  const q: number[] = [startKey];
+  const firstDir: (Direction | null)[] = [null];
+  let qh = 0;
+
+  while (qh < q.length) {
+    const u = q[qh];
+    const fd = firstDir[qh];
+    qh++;
+    if (visited.size >= maxNodes) return { status: 'unknown' };
+    for (const dir of ALL_DIRECTIONS) {
+      const v = stepPacked(u, dir);
+      if (v === u || visited.has(v)) continue;
+      const nextFd = fd ?? dir;
+      const va = v & cellMask;
+      for (let i = 0; i < nFree; i++) nextFree[i] = (v >>> (bits * (1 + i))) & cellMask;
+      if (isSolvedState(va, nextFree)) return { status: 'move', dir: nextFd };
       visited.add(v);
       q.push(v);
       firstDir.push(nextFd);

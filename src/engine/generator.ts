@@ -19,7 +19,7 @@ export function maxTotalPawnsForParams(
   params: Pick<CustomGenParams, 'size' | 'vines' | 'cracked' | 'pads' | 'currents' | 'boulder' | 'crowded'>
 ): number {
   const size = Math.max(3, Math.min(7, Math.round(params.size)));
-  if (params.crowded) return 2;
+  if (params.crowded) return params.vines ? 3 : 2;
   if (size <= 3) return 4;
   const bits = size <= 5 ? 5 : 6;
   const extraBits = params.boulder ? bits : params.cracked || params.pads ? 3 : 0;
@@ -32,6 +32,7 @@ export function customBiomesForParams(params: CustomGenParams): Biome[] {
   const list: Biome[] = [];
   if (params.crowded) {
     list.push('hive');
+    if (params.vines) list.push('forest');
     if (params.mode === 'ice') list.push('ice');
     else if (params.mode === 'lunar') list.push('lunar');
     return list;
@@ -52,7 +53,7 @@ export function normalizeCustomParams(raw: CustomGenParams): CustomGenParams {
   const size = Math.max(3, Math.min(7, Math.round(raw.size)));
 
   let crowded = size >= 4 && size <= 5 && Boolean(raw.crowded);
-  let vines = !crowded && size >= 4 && Boolean(raw.vines);
+  let vines = size >= 4 && Boolean(raw.vines);
   let cracked = !crowded && size >= 4 && Boolean(raw.cracked);
   let pads = !crowded && size >= 4 && Boolean(raw.pads);
   let currents = !crowded && size >= 4 && Boolean(raw.currents);
@@ -62,15 +63,17 @@ export function normalizeCustomParams(raw: CustomGenParams): CustomGenParams {
   // - Family A: Vines + Bricks (Overgrown Ruins)
   // - Family B: Lily Pads (standalone)
   // - Family C: Currents + Boulder (River Quarry)
-  // - Family D: Crowded Hive (standalone, 4x4-5x5, 1-2 colored dots)
+  // - Family D: Crowded Hive + optional Vines (Tangled Hive, 4x4-5x5)
   // All families combine freely with Classic, Lunar, and Ice.
   if (boulder || currents) {
     pads = false;
     vines = false;
     cracked = false;
+    crowded = false;
   } else if (pads) {
     vines = false;
     cracked = false;
+    crowded = false;
   }
 
   const maxTotal = maxTotalPawnsForParams({ size, vines, cracked, pads, currents, boulder, crowded });
@@ -1616,6 +1619,350 @@ function generateCrowdedLevel(
 }
 
 /**
+ * Complement-packing BFS generator for crowded Hive + Forest (vine-linked pair)
+ * boards (4x4-5x5, 2-3 colored dots with pawn 0 & 1 linked, 2-3 empty gaps).
+ */
+function generateCrowdedLinkedLevel(
+  params: CustomGenParams,
+  options?: { seed?: number; timeBudgetMs?: number; minAcceptableOpt?: number }
+): CustomGenResult {
+  const t0 = performance.now();
+  const [targetMin, targetMax] = getTargetLengthRange(params);
+  const minAcceptableOpt = options?.minAcceptableOpt ?? 3;
+  const { mode, size, numPawns, numColors } = params;
+  const nCells = size * size;
+  const bits = 5;
+  const cellMask = 31;
+  const nFree = numPawns - 2;
+  const { colors } = buildPawnColorLayout(numPawns, numColors, 0);
+  const seed = options?.seed ?? ((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0);
+  const rng = createRng(seed);
+  const timeBudgetMs = options?.timeBudgetMs ?? 900;
+  const maxTicks = mode === 'ice' ? size - 1 : mode === 'lunar' ? 2 : 1;
+
+  const packHF = (anchor: number, freeArr: number[], eArr: number[], nEmpty: number): number => {
+    const et = eArr.slice(0, nEmpty);
+    for (let i = 1; i < nEmpty; i++) {
+      const v = et[i];
+      let j = i - 1;
+      while (j >= 0 && et[j] > v) {
+        et[j + 1] = et[j];
+        j--;
+      }
+      et[j + 1] = v;
+    }
+    let key = anchor;
+    for (let i = 0; i < nFree; i++) key |= freeArr[i] << (bits * (1 + i));
+    for (let i = 0; i < nEmpty; i++) key |= et[i] << (bits * (1 + nFree + i));
+    return key;
+  };
+
+  let best: { level: LevelData; opt: number; inRange: boolean; distFromRange: number; score: number } | null = null;
+  let attempts = 0;
+  const cellType = new Int8Array(nCells);
+  const unitA = new Int16Array(nCells);
+  const unitB = new Int16Array(nCells);
+  const unitTag = new Int8Array(nCells);
+  const canMove = new Uint8Array(nCells);
+  const statOcc = new Uint8Array(nCells);
+  const occOut = new Uint8Array(nCells);
+  const nextFree = new Array<number>(nFree);
+  const nextE = new Array<number>(4);
+  const cellsOrder = Array.from({ length: nCells }, (_, i) => i);
+  const colorMask = (1 << (bits * (1 + nFree))) - 1;
+
+  while (attempts < 400 && (attempts < 8 || performance.now() - t0 < timeBudgetMs)) {
+    if (best && best.inRange && best.score >= 25 && attempts >= 18) break;
+    attempts++;
+
+    for (let i = nCells - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      const tmp = cellsOrder[i];
+      cellsOrder[i] = cellsOrder[j];
+      cellsOrder[j] = tmp;
+    }
+
+    const nEmpty = mode === 'lunar' ? 3 : rng() < 0.5 ? 2 : 3;
+    const nWalls = size === 4 ? (mode === 'classic' && nEmpty === 2 && numPawns === 2 && rng() < 0.4 ? 0 : 2) : 4;
+    const walls = new Uint8Array(nCells);
+    for (let i = 0; i < nWalls; i++) walls[cellsOrder[i]] = 1;
+
+    const adjPairs: [number, number, number][] = [];
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) {
+        const p = r * size + c;
+        if (walls[p]) continue;
+        if (c + 1 < size && !walls[p + 1]) adjPairs.push([p, 0, 1]);
+        if (r + 1 < size && !walls[p + size]) adjPairs.push([p, 1, 0]);
+      }
+    }
+    if (adjPairs.length === 0) continue;
+    const [startAnchor, linkDr, linkDc] = adjPairs[Math.floor(rng() * adjPairs.length)];
+    const linkOff = linkDr * size + linkDc;
+    const p1 = startAnchor + linkOff;
+
+    const freeStart: number[] = [];
+    const epos: number[] = [];
+    for (let i = nWalls; i < nCells; i++) {
+      const cell = cellsOrder[i];
+      if (cell === startAnchor || cell === p1) continue;
+      if (freeStart.length < nFree) freeStart.push(cell);
+      else if (epos.length < nEmpty) epos.push(cell);
+    }
+    if (freeStart.length < nFree || epos.length < nEmpty) continue;
+
+    const stepKey = (key: number, dirIdx: number): number => {
+      const [dr, dc] = DIR_DELTA[dirIdx];
+      const stepOff = dr * size + dc;
+      const anchor = key & cellMask;
+      const bpos = anchor + linkOff;
+
+      for (let i = 0; i < nCells; i++) cellType[i] = walls[i] ? -2 : 99;
+      for (let i = 0; i < nEmpty; i++) cellType[(key >>> (bits * (1 + nFree + i))) & cellMask] = -1;
+      cellType[anchor] = 0;
+      cellType[bpos] = 1;
+      for (let i = 0; i < nFree; i++) cellType[(key >>> (bits * (1 + i))) & cellMask] = 2 + i;
+
+      let nUnits = 1;
+      unitA[0] = anchor;
+      unitB[0] = bpos;
+      unitTag[0] = 0;
+      for (let i = 0; i < nCells; i++) {
+        if (cellType[i] >= 2) {
+          unitA[nUnits] = i;
+          unitB[nUnits] = -1;
+          unitTag[nUnits] = cellType[i];
+          nUnits++;
+        }
+      }
+
+      for (let tick = 0; tick < maxTicks; tick++) {
+        for (let u = 0; u < nUnits; u++) canMove[u] = 1;
+        for (let u = 0; u < nUnits; u++) {
+          const a = unitA[u];
+          const nr = Math.floor(a / size) + dr;
+          const nc = (a % size) + dc;
+          if (nr < 0 || nr >= size || nc < 0 || nc >= size || walls[nr * size + nc]) {
+            canMove[u] = 0;
+            continue;
+          }
+          const b = unitB[u];
+          if (b >= 0) {
+            const br = Math.floor(b / size) + dr;
+            const bc = (b % size) + dc;
+            if (br < 0 || br >= size || bc < 0 || bc >= size || walls[br * size + bc]) canMove[u] = 0;
+          }
+        }
+        let ch = true;
+        while (ch) {
+          ch = false;
+          statOcc.fill(0);
+          for (let u = 0; u < nUnits; u++) {
+            if (!canMove[u]) {
+              statOcc[unitA[u]] = 1;
+              if (unitB[u] >= 0) statOcc[unitB[u]] = 1;
+            }
+          }
+          for (let u = 0; u < nUnits; u++) {
+            if (!canMove[u]) continue;
+            if (statOcc[unitA[u] + stepOff] || (unitB[u] >= 0 && statOcc[unitB[u] + stepOff])) {
+              canMove[u] = 0;
+              ch = true;
+            }
+          }
+        }
+        let any = false;
+        for (let u = 0; u < nUnits; u++) {
+          if (!canMove[u]) continue;
+          any = true;
+          unitA[u] += stepOff;
+          if (unitB[u] >= 0) unitB[u] += stepOff;
+        }
+        if (!any) break;
+      }
+
+      occOut.fill(0);
+      const nxtAnchor = unitA[0];
+      occOut[unitA[0]] = 1;
+      occOut[unitB[0]] = 1;
+      for (let u = 1; u < nUnits; u++) {
+        const p = unitA[u];
+        occOut[p] = 1;
+        const tag = unitTag[u];
+        if (tag >= 2 && tag < 99) nextFree[tag - 2] = p;
+      }
+      let ek = 0;
+      for (let i = 0; i < nCells; i++) if (!walls[i] && !occOut[i]) nextE[ek++] = i;
+      return packHF(nxtAnchor, nextFree, nextE, nEmpty);
+    };
+
+    const startKey = packHF(startAnchor, freeStart, epos, nEmpty);
+    const dist = new Map<number, number>([[startKey, 0]]);
+    const ways = new Map<number, number>([[startKey, 1]]);
+    const parent = new Map<number, number>();
+    const pdir = new Map<number, number>();
+    const q: number[] = [startKey];
+    let qh = 0;
+    const maxDepth = Math.min(24, targetMax + 3);
+    const maxNodes = 20000;
+    let completedDepth = -1;
+    let hitCap = false;
+
+    while (qh < q.length) {
+      const u = q[qh++];
+      const d = dist.get(u)!;
+      if (d >= maxDepth) {
+        completedDepth = maxDepth;
+        break;
+      }
+      if (dist.size >= maxNodes) {
+        hitCap = true;
+        break;
+      }
+      const wu = ways.get(u)!;
+      for (let dirIdx = 0; dirIdx < 4; dirIdx++) {
+        const v = stepKey(u, dirIdx);
+        if (v === u) continue;
+        const prev = dist.get(v);
+        if (prev === undefined) {
+          dist.set(v, d + 1);
+          ways.set(v, wu);
+          parent.set(v, u);
+          pdir.set(v, dirIdx);
+          q.push(v);
+        } else if (prev === d + 1) {
+          ways.set(v, Math.min(999, ways.get(v)! + wu));
+        }
+      }
+      if (qh === q.length || dist.get(q[qh])! > d) completedDepth = d;
+    }
+    if (!hitCap && completedDepth < maxDepth) {
+      completedDepth = q.length > 0 ? dist.get(q[q.length - 1])! : 0;
+    }
+
+    // Build canonical goal key considering identical colors if numColors < numPawns
+    const goalKeyForState = (stateKey: number): string => {
+      const a = stateKey & cellMask;
+      const b = a + linkOff;
+      const pairs: [number, number][] = [
+        [colors[0], a],
+        [colors[1], b],
+      ];
+      for (let i = 0; i < nFree; i++) pairs.push([colors[2 + i], (stateKey >>> (bits * (1 + i))) & cellMask]);
+      pairs.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+      return pairs.map(([c, p]) => `${c}:${p}`).join(',');
+    };
+
+    const minD = new Map<string, number>();
+    const totW = new Map<string, number>();
+    const repByGoal = new Map<string, number>();
+    for (const [k, d] of dist.entries()) {
+      if (d > completedDepth) continue;
+      const gk = numColors === numPawns ? String(k & colorMask) : goalKeyForState(k);
+      const prev = minD.get(gk);
+      if (prev === undefined || d < prev) {
+        minD.set(gk, d);
+        totW.set(gk, ways.get(k)!);
+        repByGoal.set(gk, k);
+      } else if (d === prev) {
+        totW.set(gk, Math.min(999, totW.get(gk)! + ways.get(k)!));
+      }
+    }
+
+    const wallList: number[] = [];
+    for (let i = 0; i < nCells; i++) if (walls[i]) wallList.push(i);
+    const emptySet = new Set(epos);
+    const coloredSet = new Set([startAnchor, p1, ...freeStart]);
+    const pawnsList: [number, number][] = [
+      [colors[0], startAnchor],
+      [colors[1], p1],
+      ...freeStart.map((pos, i) => [colors[2 + i], pos] as [number, number]),
+    ];
+    for (let i = 0; i < nCells; i++) {
+      if (!walls[i] && !emptySet.has(i) && !coloredSet.has(i)) pawnsList.push([-1, i]);
+    }
+    const startRow = Math.floor(startAnchor / size);
+    const startCol = startAnchor % size;
+
+    for (const [gk, opt] of minD.entries()) {
+      if (opt < minAcceptableOpt) continue;
+      const w = totW.get(gk)!;
+      const inRange = opt >= targetMin && opt <= targetMax;
+      const distFromRange = opt < targetMin ? targetMin - opt : opt > targetMax ? opt - targetMax : 0;
+      if (best && !inRange && best.inRange) continue;
+      if (best && inRange === best.inRange && distFromRange > best.distFromRange) continue;
+
+      const rep = repByGoal.get(gk)!;
+      const ga = rep & cellMask;
+      const gb = ga + linkOff;
+      const goalsList: [number, number][] = [
+        [colors[0], ga],
+        [colors[1], gb],
+      ];
+      for (let i = 0; i < nFree; i++) {
+        goalsList.push([colors[2 + i], (rep >>> (bits * (1 + i))) & cellMask]);
+      }
+
+      const dirs: Direction[] = [];
+      let cur = rep;
+      while (cur !== startKey) {
+        dirs.push(DIR_CHAR[pdir.get(cur)!]);
+        cur = parent.get(cur)!;
+      }
+      dirs.reverse();
+      const sol = dirs.join('');
+      const perpMoved = linkDr === 0 ? Math.floor(ga / size) !== startRow : ga % size !== startCol;
+      const score = (w === 1 ? 30 : w === 2 ? 18 : 6) + (perpMoved ? 18 : -20) - (isCrankySolution(sol) ? 35 : 0);
+
+      const isBetter =
+        !best ||
+        (inRange && !best.inRange) ||
+        (inRange === best.inRange && distFromRange < best.distFromRange) ||
+        (inRange === best.inRange && distFromRange === best.distFromRange && score > best.score);
+
+      if (isBetter) {
+        best = {
+          level: {
+            id: 1,
+            size,
+            opt,
+            solution: sol,
+            walls: wallList,
+            links: [[0, 1]],
+            pawns: pawnsList,
+            goals: goalsList,
+          },
+          opt,
+          inRange,
+          distFromRange,
+          score,
+        };
+      }
+    }
+  }
+
+  if (!best) {
+    if (minAcceptableOpt > 1) {
+      return generateCrowdedLinkedLevel(params, {
+        seed: (seed + 1337) >>> 0,
+        timeBudgetMs: 400,
+        minAcceptableOpt: 1,
+      });
+    }
+    throw new Error('Could not generate a solvable Tangled Hive puzzle for these settings.');
+  }
+
+  return {
+    level: best.level,
+    mode,
+    biomes: customBiomesForParams(params),
+    exactMatch: best.inRange,
+    attempts,
+    elapsedMs: Math.round(performance.now() - t0),
+  };
+}
+
+/**
  * On-the-fly exact-optimal random level generator.
  * Uses bounded forward BFS with canonical goal-state tracking so every candidate
  * comes with a mathematically verified exact optimal solution length.
@@ -1627,6 +1974,7 @@ export function generateCustomLevel(
   const t0 = performance.now();
   const params = normalizeCustomParams(rawParams);
   if (params.crowded) {
+    if (params.vines) return generateCrowdedLinkedLevel(params, options);
     return generateCrowdedLevel(params, options);
   }
   if (params.vines || params.cracked || params.pads || params.currents || params.boulder) {

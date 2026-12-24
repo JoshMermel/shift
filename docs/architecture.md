@@ -94,5 +94,6 @@ Each generator writes or updates its target campaign JSON under `src/data/` (for
 | `gen_mines_factory.cpp` | `src/data/mines_books.json` |
 | `gen_hybrids.cpp` | Hybrid crossover books (`304`, `402`, `804`) & Intro books (`901–908`) |
 | `gen_lunar_hive.cpp` | `src/data/lunar_books.json` (`909`, `1001–1011`) & `src/data/hive_books.json` (`910`, `1101–1107`) |
+| `gen_tangled_hive.cpp` | Appends `4×4 · Tangled Hive` (`1108`, Hive + Forest) to `src/data/hive_books.json` |
 
-After regenerating any book, run `npm run check` to verify exact `opt` minimality, 8-symmetry dihedral uniqueness, and content hashes across all 5,650 levels.
+After regenerating any book, run `npm run check` to verify exact `opt` minimality, 8-symmetry dihedral uniqueness, and content hashes across all 5,750 levels.
