@@ -320,12 +320,11 @@ static vector<SwampLevel> generateSwampBook(
             }
         }
 
-        // First-hit distance per pawn configuration (regardless of remaining pad mask)
+        // First-hit distance per pawn configuration across ALL depths (regardless of remaining pad mask)
         unordered_map<uint32_t, int> minDistForPawns;
         unordered_map<uint32_t, uint32_t> bestStateForPawns;
         unordered_map<uint32_t, int> totalPathsForPawns;
         for (const auto& [st, d] : dist) {
-            if (d < minOpt || d > maxOpt) continue;
             uint32_t pk = st & pawnMask;
             auto it = minDistForPawns.find(pk);
             if (it == minDistForPawns.end() || d < it->second) {
@@ -345,7 +344,10 @@ static vector<SwampLevel> generateSwampBook(
         SwampLevel bestCand;
         bool found = false;
 
-        vector<pair<uint32_t, int>> cands(minDistForPawns.begin(), minDistForPawns.end());
+        vector<pair<uint32_t, int>> cands;
+        for (const auto& [pk, d] : minDistForPawns) {
+            if (d >= minOpt && d <= maxOpt) cands.emplace_back(pk, d);
+        }
         shuffle(cands.begin(), cands.end(), rng);
         int checked = 0;
 

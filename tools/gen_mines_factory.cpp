@@ -318,12 +318,11 @@ static vector<MinesLevel> generateMinesBook(
             }
         }
 
-        // Group by pawn configuration (minimum distance regardless of final boulder cell)
+        // Group by pawn configuration across ALL depths (minimum distance regardless of final boulder cell)
         unordered_map<uint32_t, int> minDistForPawns;
         unordered_map<uint32_t, uint32_t> bestStateForPawns;
         unordered_map<uint32_t, int> totalPathsForPawns;
         for (const auto& [st, d] : dist) {
-            if (d < minOpt || d > maxOpt) continue;
             uint32_t pk = st & pawnMask;
             auto it = minDistForPawns.find(pk);
             if (it == minDistForPawns.end() || d < it->second) {
@@ -338,7 +337,10 @@ static vector<MinesLevel> generateMinesBook(
 
         MinesLevel bestCand;
         bool found = false;
-        vector<pair<uint32_t, int>> cands(minDistForPawns.begin(), minDistForPawns.end());
+        vector<pair<uint32_t, int>> cands;
+        for (const auto& [pk, d] : minDistForPawns) {
+            if (d >= minOpt && d <= maxOpt) cands.emplace_back(pk, d);
+        }
         shuffle(cands.begin(), cands.end(), rng);
         int checked = 0;
 
@@ -667,7 +669,6 @@ static vector<FactoryLevel> generateFactoryBook(
         unordered_map<uint32_t, uint32_t> bestStateForPawns;
         unordered_map<uint32_t, int> totalPathsForPawns;
         for (const auto& [st, d] : dist) {
-            if (d < minOpt || d > maxOpt) continue;
             uint32_t pk = st & pawnMask;
             auto it = minDistForPawns.find(pk);
             if (it == minDistForPawns.end() || d < it->second) {
@@ -682,7 +683,10 @@ static vector<FactoryLevel> generateFactoryBook(
 
         FactoryLevel bestCand;
         bool found = false;
-        vector<pair<uint32_t, int>> cands(minDistForPawns.begin(), minDistForPawns.end());
+        vector<pair<uint32_t, int>> cands;
+        for (const auto& [pk, d] : minDistForPawns) {
+            if (d >= minOpt && d <= maxOpt) cands.emplace_back(pk, d);
+        }
         shuffle(cands.begin(), cands.end(), rng);
         int checked = 0;
 

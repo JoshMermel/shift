@@ -11,6 +11,15 @@ import type {
   SettingsState,
 } from '../engine/types';
 
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
 export interface BookStats {
   cleared: number;
   trophies: number;
@@ -208,7 +217,7 @@ export function renderBookPickerBody(
     const biomes = bookBiomes(book);
     const hybridTag =
       biomes.length > 1
-        ? `<span class="bp-hybrid-tag">${biomes.map((id) => biomeName(id)).join(' + ')}</span>`
+        ? `<span class="bp-hybrid-tag">${escapeHtml(biomes.map((id) => biomeName(id)).join(' + '))}</span>`
         : '';
     const trophyStr = st.trophies > 0 ? `<span class="book-trophies">🏆 ${st.trophies}</span>` : '';
     const countDone = st.cleared >= book.levels.length ? ' is-done' : '';
@@ -216,10 +225,10 @@ export function renderBookPickerBody(
       <button type="button" class="bp-book ${isCurrent ? 'is-current' : ''}" data-choose-book="${book.id}" ${isCurrent ? 'aria-current="true"' : ''}>
         <div class="bp-book-main">
           <div class="bp-book-title-row">
-            <span class="bp-book-title">${book.name}</span>
+            <span class="bp-book-title">${escapeHtml(book.name)}</span>
             ${hybridTag}
           </div>
-          ${book.subtitle ? `<div class="bp-book-sub">${book.subtitle}</div>` : ''}
+          ${book.subtitle ? `<div class="bp-book-sub">${escapeHtml(book.subtitle)}</div>` : ''}
         </div>
         <div class="book-row-right">
           ${trophyStr}
@@ -312,7 +321,7 @@ export function renderBrowseBody(
     })
     .join('');
 
-  const noteHtml = note ? `<div class="browse-note">${note}</div>` : '';
+  const noteHtml = note ? `<div class="browse-note">${escapeHtml(note)}</div>` : '';
 
   body.innerHTML = `
     <div class="bp-summary">

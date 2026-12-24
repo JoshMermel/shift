@@ -50,10 +50,38 @@ describe('SHIFT 8-biome campaign integrity (36 books · 3,600 levels)', () => {
       expect(seenIds.has(book.id)).toBe(false);
       seenIds.add(book.id);
       expect(book.levels).toHaveLength(100);
+      expect(book.size, `book ${book.id} size`).toBe(book.levels[0].size);
+      const inferredColors = new Set(book.levels[0].goals.map((g) => g[0])).size;
+      expect(book.colors, `book ${book.id} colors`).toBe(inferredColors);
       total += book.levels.length;
     }
     expect(total).toBe(3600);
   });
+
+  it('every single level across all 36 books has an independently verified minimal `opt`', () => {
+    for (const book of allBooks) {
+      for (const lv of book.levels) {
+        let pawns = createInitialPawns(lv);
+        let cracked = lv.cracked ? lv.cracked.slice() : [];
+        let pads = lv.pads ? lv.pads.slice() : [];
+        let boulders = lv.boulders ? lv.boulders.slice() : [];
+        let steps = 0;
+        while (!isSolved(lv, pawns) && steps <= lv.opt + 1) {
+          const dir = computeOptimalHint(lv, pawns, book.mode, 120000, cracked, pads, boulders);
+          expect(dir, `book ${book.id} lv ${lv.id} step ${steps}`).not.toBeNull();
+          const out = stepLevel(lv, pawns, dir!, book.mode, cracked, pads, boulders);
+          expect(out.changed).toBe(true);
+          pawns = out.nextPawns;
+          cracked = out.nextCracked ?? cracked;
+          pads = out.nextPads ?? pads;
+          boulders = out.nextBoulders ?? boulders;
+          steps++;
+        }
+        expect(isSolved(lv, pawns), `book ${book.id} lv ${lv.id}`).toBe(true);
+        expect(steps, `book ${book.id} lv ${lv.id} stored opt=${lv.opt}`).toBe(lv.opt);
+      }
+    }
+  }, 30000);
 
   it('every single level across all 36 books solves in exact `opt` moves', () => {
     for (const book of allBooks) {

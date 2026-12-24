@@ -2,7 +2,100 @@ import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { allBooks } from '../src/data/biomes';
 import { getLevelProgress, migrateProgressToHashes, puzzleHash, type ProgressMap } from '../src/engine/storage';
+import type { Direction, GameMode, LevelData } from '../src/engine/types';
 import { COLORBLIND_PALETTE, PALETTE, getPalette } from '../src/ui/colors';
+
+const DIR_TRANSFORM: Record<Direction, Direction[]> = {
+  U: ['U', 'R', 'D', 'L', 'U', 'D', 'L', 'R'],
+  D: ['D', 'L', 'U', 'R', 'D', 'U', 'R', 'L'],
+  L: ['L', 'U', 'R', 'D', 'R', 'L', 'U', 'D'],
+  R: ['R', 'D', 'L', 'U', 'L', 'R', 'D', 'U'],
+};
+
+function transformCell(pos: number, n: number, sym: number): number {
+  const r = Math.floor(pos / n);
+  const c = pos % n;
+  switch (sym) {
+    case 0: return r * n + c;
+    case 1: return c * n + (n - 1 - r);
+    case 2: return (n - 1 - r) * n + (n - 1 - c);
+    case 3: return (n - 1 - c) * n + r;
+    case 4: return r * n + (n - 1 - c);
+    case 5: return (n - 1 - r) * n + c;
+    case 6: return c * n + r;
+    default: return (n - 1 - c) * n + (n - 1 - r);
+  }
+}
+
+function dihedralCanonicalKey(level: LevelData, mode: GameMode): string {
+  const n = level.size;
+  let best = '';
+  for (let sym = 0; sym < 8; sym++) {
+    const mapCell = (p: number) => transformCell(p, n, sym);
+    const numSort = (arr?: number[]) =>
+      arr && arr.length > 0 ? arr.map(mapCell).sort((a, b) => a - b).join(',') : '';
+
+    const currents =
+      level.currents && level.currents.length > 0
+        ? level.currents
+            .map(([cell, d]) => [mapCell(cell), DIR_TRANSFORM[d][sym]] as [number, Direction])
+            .sort((a, b) => a[0] - b[0])
+            .map(([cell, d]) => `${cell}${d}`)
+            .join(',')
+        : '';
+
+    const tPawns = level.pawns.map(([col, pos]) => [col, mapCell(pos)] as [number, number]);
+    const tGoals = level.goals.map(([col, pos]) => [col, mapCell(pos)] as [number, number]);
+
+    const colorSigs = new Map<number, string>();
+    const colorIds = Array.from(new Set(tPawns.filter(([c]) => c >= 0).map(([c]) => c)));
+    for (const cid of colorIds) {
+      const sp = tPawns.filter(([c]) => c === cid).map(([, p]) => p).sort((a, b) => a - b).join('.');
+      const gp = tGoals.filter(([c]) => c === cid).map(([, p]) => p).sort((a, b) => a - b).join('.');
+      colorSigs.set(cid, `${sp}/${gp}`);
+    }
+    colorIds.sort((a, b) => colorSigs.get(a)!.localeCompare(colorSigs.get(b)!));
+    const remap = new Map<number, number>();
+    colorIds.forEach((cid, idx) => remap.set(cid, idx));
+
+    const links =
+      level.links && level.links.length > 0
+        ? level.links
+            .map(([a, b]) => {
+              const pa = tPawns[a][1];
+              const pb = tPawns[b][1];
+              return pa < pb ? `${pa}-${pb}` : `${pb}-${pa}`;
+            })
+            .sort()
+            .join(',')
+        : '';
+
+    const pawnsStr = tPawns
+      .map(([c, p]) => `${c < 0 ? -1 : remap.get(c)!}:${p}`)
+      .sort()
+      .join(',');
+    const goalsStr = tGoals
+      .map(([c, p]) => `${remap.get(c)!}:${p}`)
+      .sort()
+      .join(',');
+
+    const key = [
+      mode,
+      n,
+      numSort(level.walls),
+      numSort(level.cracked),
+      numSort(level.pads),
+      currents,
+      numSort(level.boulders),
+      links,
+      pawnsStr,
+      goalsStr,
+    ].join('|');
+
+    if (sym === 0 || key < best) best = key;
+  }
+  return best;
+}
 
 const root = new URL('../', import.meta.url);
 const read = (rel: string) => readFileSync(new URL(rel, root), 'utf8');
@@ -95,6 +188,20 @@ describe('Content-hashed progress storage & legacy migration', () => {
       }
     }
     expect(hashes.size).toBe(3600);
+  });
+
+  it('all 3,600 campaign levels are unique up to rotation, reflection, and color relabeling', () => {
+    const seen = new Map<string, string>();
+    for (const book of allBooks) {
+      for (const lv of book.levels) {
+        const key = dihedralCanonicalKey(lv, book.mode);
+        const label = `book ${book.id} lv ${lv.id}`;
+        const prev = seen.get(key);
+        expect(prev, `symmetric duplicate: ${label} matches ${prev}`).toBeUndefined();
+        seen.set(key, label);
+      }
+    }
+    expect(seen.size).toBe(3600);
   });
 
   it('migrates legacy bookId:levelId save keys to content hashes while preserving best moves & tier', () => {
