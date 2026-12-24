@@ -498,7 +498,7 @@ export function renderCustomBody(
             <div class="gen-hint">3 to 24 optimal moves</div>
           </div>
           <div class="stepper">
-            <button type="button" class="stepper-btn" data-exact-step="-1" ${p.exactLength <= 3 ? 'disabled' : ''}>−</button>
+            <button type="button" class="stepper-btn" data-exact-step="-1" aria-label="Decrease exact moves" ${p.exactLength <= 3 ? 'disabled' : ''}>−</button>
             <input
               type="number"
               class="stepper-input"
@@ -508,7 +508,7 @@ export function renderCustomBody(
               value="${p.exactLength}"
               aria-label="Exact solution length"
             />
-            <button type="button" class="stepper-btn" data-exact-step="1" ${p.exactLength >= 24 ? 'disabled' : ''}>+</button>
+            <button type="button" class="stepper-btn" data-exact-step="1" aria-label="Increase exact moves" ${p.exactLength >= 24 ? 'disabled' : ''}>+</button>
           </div>
         </div>
       `

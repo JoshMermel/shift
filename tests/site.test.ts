@@ -1,7 +1,13 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { allBooks } from '../src/data/biomes';
-import { getLevelProgress, migrateProgressToHashes, puzzleHash, type ProgressMap } from '../src/engine/storage';
+import {
+  getLevelProgress,
+  migrateProgressToHashes,
+  parseCustomSession,
+  puzzleHash,
+  type ProgressMap,
+} from '../src/engine/storage';
 import type { Direction, GameMode, LevelData } from '../src/engine/types';
 import { COLORBLIND_PALETTE, PALETTE, getPalette } from '../src/ui/colors';
 
@@ -224,5 +230,65 @@ describe('Content-hashed progress storage & legacy migration', () => {
     expect(map[`${book.id}:${lv2.id}`]).toBeUndefined();
     expect(getLevelProgress(map, lv1, book.mode)).toEqual({ bestMoves: lv1.opt, tier: 'trophies' });
     expect(getLevelProgress(map, lv2, book.mode)).toEqual({ bestMoves: lv2.opt + 2, tier: 'stars3' });
+  });
+
+  it('sanitizes corrupt progress tiers/counts and validates custom sessionStorage schemas strictly', () => {
+    const book = allBooks[0];
+    const lv1 = book.levels[0];
+    const validKey = puzzleHash(lv1, book.mode);
+    // Repeated puzzleHash calls (memoized) return identical results for both modes
+    expect(puzzleHash(lv1, 'classic')).toBe(validKey);
+    expect(puzzleHash(lv1, 'ice')).not.toBe(validKey);
+
+    const corruptRaw = {
+      [validKey]: { bestMoves: lv1.opt, tier: 'trophies' },
+      'h:badtier000000000': { bestMoves: 5, tier: 'platinum' },
+      'h:badmoves00000000': { bestMoves: -3, tier: 'stars2' },
+      'h:nanmoves00000000': { bestMoves: Number.NaN, tier: 'stars1' },
+    } as unknown as ProgressMap;
+    const { map } = migrateProgressToHashes(corruptRaw, allBooks);
+    expect(Object.keys(map)).toEqual([validKey]);
+
+    // Valid custom session parses cleanly; corrupt `best` is dropped to null without rejecting the puzzle
+    const goodSession = {
+      params: { mode: 'classic', size: 4, numPawns: 2, numColors: 2, numNeutral: 0, lengthPreset: 'short', exactLength: 5 },
+      puzzle: {
+        level: { id: 1, size: 4, opt: 4, solution: 'URDL', walls: [0], pawns: [[0, 1], [1, 2]], goals: [[0, 14], [1, 15]] },
+        mode: 'classic',
+        biomes: ['caves'],
+        exactMatch: true,
+        attempts: 1,
+        elapsedMs: 2,
+      },
+      counter: 3,
+      best: { bestMoves: 'corrupt', tier: 'bogus' },
+    };
+    const revived = parseCustomSession(JSON.stringify(goodSession));
+    expect(revived).not.toBeNull();
+    expect(revived!.best).toBeNull();
+    expect(revived!.counter).toBe(3);
+
+    // Out-of-bounds cell or bad mode is rejected cleanly
+    expect(
+      parseCustomSession(
+        JSON.stringify({ ...goodSession, puzzle: { ...goodSession.puzzle, mode: 'warp' } })
+      )
+    ).toBeNull();
+    expect(
+      parseCustomSession(
+        JSON.stringify({
+          ...goodSession,
+          puzzle: { ...goodSession.puzzle, level: { ...goodSession.puzzle.level, walls: [99] } },
+        })
+      )
+    ).toBeNull();
+    expect(
+      parseCustomSession(
+        JSON.stringify({
+          ...goodSession,
+          puzzle: { ...goodSession.puzzle, level: { ...goodSession.puzzle.level, goals: [[-1, 5]] } },
+        })
+      )
+    ).toBeNull();
   });
 });

@@ -9,10 +9,10 @@ import {
   getLevelInBook,
 } from './data/biomes';
 import { sound } from './engine/audio';
-import { computeOptimalHintDetailed, createInitialPawns, isSolved, stepLevel } from './engine/game';
+import { computeOptimalHintDetailed, createInitialPawns, isSolved, stepLevel, type HintResult } from './engine/game';
 import { planMoveRender } from './engine/movePlan';
 import { customBiomesForParams, generateCustomLevel, normalizeCustomParams } from './engine/generator';
-import type { GeneratorRequest, GeneratorResponse } from './engine/generator.worker';
+import type { WorkerRequest, WorkerResponse } from './engine/generator.worker';
 import { haptics } from './engine/haptics';
 import { evaluateTier, isBetterTier, nextTierPrompt, tierBadgeText, tierLabel } from './engine/scoring';
 import {
@@ -21,11 +21,13 @@ import {
   loadLastPlayed,
   loadProgress,
   loadSettings,
+  parseCustomSession,
   recordSolve,
   saveBookLevel,
   saveLastPlayed,
   saveSettings,
   type ProgressMap,
+  type SavedCustomSession,
 } from './engine/storage';
 import type {
   Biome,
@@ -77,13 +79,6 @@ interface KeyBindingsDisplay {
 
 const CUSTOM_SESSION_KEY = 'shift-active-custom-v1';
 
-interface SavedCustomSession {
-  params: CustomGenParams;
-  puzzle: CustomGenResult;
-  counter: number;
-  best: LevelProgress | null;
-}
-
 class ShiftApp {
   private root: HTMLElement;
   private active: ActivePuzzle = { kind: 'book', bookId: cavesBooks[0].id, levelId: 1 };
@@ -104,6 +99,7 @@ class ShiftApp {
   private lastWinNewBest = false;
   private boardView: BoardView | null = null;
   private hintBusy = false;
+  private hintRequestId = 0;
   private winTimer: number | null = null;
   private driftTimer: number | null = null;
 
@@ -173,42 +169,7 @@ class ShiftApp {
 
   private loadCustomSession(): SavedCustomSession | null {
     try {
-      const raw = sessionStorage.getItem(CUSTOM_SESSION_KEY);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw) as Partial<SavedCustomSession>;
-      const lv = parsed?.puzzle?.level as Partial<LevelData> | undefined;
-      if (
-        !parsed ||
-        !parsed.puzzle ||
-        !lv ||
-        !parsed.params ||
-        typeof lv.size !== 'number' ||
-        lv.size < 3 ||
-        lv.size > 7 ||
-        typeof lv.opt !== 'number' ||
-        typeof lv.solution !== 'string' ||
-        !Array.isArray(lv.walls) ||
-        !Array.isArray(lv.pawns) ||
-        lv.pawns.length === 0 ||
-        !Array.isArray(lv.goals) ||
-        lv.goals.length === 0
-      ) {
-        return null;
-      }
-      const normParams = normalizeCustomParams(parsed.params);
-      const puzzle: CustomGenResult = {
-        ...parsed.puzzle,
-        biomes:
-          Array.isArray(parsed.puzzle.biomes) && parsed.puzzle.biomes.length > 0
-            ? parsed.puzzle.biomes
-            : customBiomesForParams(normParams),
-      };
-      return {
-        params: normParams,
-        puzzle,
-        counter: typeof parsed.counter === 'number' && parsed.counter > 0 ? parsed.counter : 1,
-        best: parsed.best ?? null,
-      };
+      return parseCustomSession(sessionStorage.getItem(CUSTOM_SESSION_KEY));
     } catch {
       return null;
     }
@@ -453,9 +414,15 @@ class ShiftApp {
     this.customGenerating = false;
   }
 
+  private cancelPendingHint(): void {
+    this.hintRequestId++;
+    this.hintBusy = false;
+  }
+
   private startLevel(bookId: number, levelId: number, historyMode: 'push' | 'replace' | 'none' = 'replace'): void {
     this.clearWinTimer();
     this.clearDriftTimer();
+    this.cancelPendingHint();
     this.activeModal = null;
     this.modalReturnFocus = null;
     this.pickerBiome = null;
@@ -479,6 +446,7 @@ class ShiftApp {
   private startCustomPuzzle(result: CustomGenResult, historyMode: 'push' | 'replace' = 'replace'): void {
     this.clearWinTimer();
     this.clearDriftTimer();
+    this.cancelPendingHint();
     this.activeModal = null;
     this.modalReturnFocus = null;
     this.pickerBiome = null;
@@ -502,8 +470,15 @@ class ShiftApp {
     if (typeof Worker === 'undefined') return null;
     if (!this.genWorker) {
       this.genWorker = new Worker(new URL('./engine/generator.worker.ts', import.meta.url), { type: 'module' });
-      this.genWorker.addEventListener('message', (event: MessageEvent<GeneratorResponse>) => {
-        const { requestId, result, error } = event.data;
+      this.genWorker.addEventListener('message', (event: MessageEvent<WorkerResponse>) => {
+        const msg = event.data;
+        if (msg.kind === 'hint') {
+          if (msg.requestId !== this.hintRequestId) return;
+          this.hintBusy = false;
+          this.presentHintResult(msg.hint);
+          return;
+        }
+        const { requestId, result, error } = msg;
         if (requestId !== this.genRequestId) return;
         this.customGenerating = false;
         if (result) {
@@ -517,6 +492,10 @@ class ShiftApp {
       this.genWorker.addEventListener('error', () => {
         this.genWorker?.terminate();
         this.genWorker = null;
+        if (this.hintBusy) {
+          this.hintBusy = false;
+          this.presentHintResult({ status: 'unknown' });
+        }
         if (this.customGenerating) {
           this.customGenerating = false;
           try {
@@ -543,7 +522,7 @@ class ShiftApp {
 
     const worker = this.ensureGenWorker();
     if (worker) {
-      const msg: GeneratorRequest = { requestId: reqId, params: this.customParams };
+      const msg: WorkerRequest = { kind: 'generate', requestId: reqId, params: this.customParams };
       worker.postMessage(msg);
       return;
     }
@@ -640,6 +619,7 @@ class ShiftApp {
     if (this.solvedThisRun || this.anyModalOpen()) return;
     const ctx = this.activePlayContext();
     if (!ctx) return;
+    this.cancelPendingHint();
     const hadPendingDrift = this.driftTimer !== null;
     this.clearDriftTimer();
     const pawns = this.currentPawns();
@@ -755,8 +735,10 @@ class ShiftApp {
   private undo(): void {
     if (this.historyIndex === 0) return;
     const ctx = this.activePlayContext();
+    const wasWinOpen = this.winOverlayOpen;
     this.clearWinTimer();
     this.clearDriftTimer();
+    this.cancelPendingHint();
     if (this.solvedThisRun || this.winOverlayOpen) {
       this.solvedThisRun = false;
       this.winOverlayOpen = false;
@@ -770,6 +752,7 @@ class ShiftApp {
     this.boardView?.updatePads(this.currentPads());
     this.boardView?.updateBoulders(this.currentBoulders());
     this.updatePlayHud();
+    if (wasWinOpen) this.focusPlaySurface(true);
   }
 
   private redo(): void {
@@ -777,6 +760,7 @@ class ShiftApp {
     const ctx = this.activePlayContext();
     if (!ctx) return;
     this.clearDriftTimer();
+    this.cancelPendingHint();
     const prevCracked = this.currentCracked();
     const prevPads = this.currentPads();
     const prevBoulders = this.currentBoulders();
@@ -809,6 +793,7 @@ class ShiftApp {
     const wasWinOpen = this.winOverlayOpen;
     this.clearWinTimer();
     this.clearDriftTimer();
+    this.cancelPendingHint();
     this.history = [this.initialSnapshot(ctx.level)];
     this.historyIndex = 0;
     this.solvedThisRun = false;
@@ -824,29 +809,8 @@ class ShiftApp {
     if (wasWinOpen) this.focusPlaySurface();
   }
 
-  private triggerHint(): void {
-    if (this.solvedThisRun || this.hintBusy) return;
-    const ctx = this.activePlayContext();
-    if (!ctx) return;
-    this.hintBusy = true;
+  private presentHintResult(res: HintResult): void {
     const dirNames: Record<Direction, string> = { U: 'up', D: 'down', L: 'left', R: 'right' };
-    if (this.historyIndex === 0 && ctx.level.solution.length > 0) {
-      this.hintBusy = false;
-      const first = ctx.level.solution[0] as Direction;
-      this.boardView?.showHint(first);
-      this.announce(`Hint: move ${dirNames[first]}`);
-      return;
-    }
-    const res = computeOptimalHintDetailed(
-      ctx.level,
-      this.currentPawns(),
-      ctx.mode,
-      140000,
-      this.currentCracked(),
-      this.currentPads(),
-      this.currentBoulders()
-    );
-    this.hintBusy = false;
     if (res.status === 'move') {
       this.boardView?.showHint(res.dir);
       this.announce(`Hint: move ${dirNames[res.dir]}`);
@@ -857,6 +821,44 @@ class ShiftApp {
       this.boardView?.showUnknownHint();
       this.announce('No hint available from this position.');
     }
+  }
+
+  private triggerHint(): void {
+    if (this.solvedThisRun || this.hintBusy) return;
+    const ctx = this.activePlayContext();
+    if (!ctx) return;
+    this.hintBusy = true;
+    const reqId = ++this.hintRequestId;
+    if (this.historyIndex === 0 && ctx.level.solution.length > 0) {
+      this.hintBusy = false;
+      this.presentHintResult({ status: 'move', dir: ctx.level.solution[0] as Direction });
+      return;
+    }
+    const pawns = this.currentPawns();
+    const cracked = this.currentCracked();
+    const pads = this.currentPads();
+    const boulders = this.currentBoulders();
+    const res = computeOptimalHintDetailed(ctx.level, pawns, ctx.mode, 140000, cracked, pads, boulders);
+    if (res.status === 'unknown') {
+      const worker = this.ensureGenWorker();
+      if (worker) {
+        const msg: WorkerRequest = {
+          kind: 'hint',
+          requestId: reqId,
+          level: ctx.level,
+          pawns,
+          mode: ctx.mode,
+          maxNodes: 450000,
+          cracked,
+          pads,
+          boulders,
+        };
+        worker.postMessage(msg);
+        return;
+      }
+    }
+    this.hintBusy = false;
+    this.presentHintResult(res);
   }
 
   private nextLevel(): void {
@@ -903,7 +905,11 @@ class ShiftApp {
     this.pickerBiome = null;
     this.browseNote = null;
     this.syncModalVisibility(false);
-    if (restoreEl && restoreEl.isConnected) restoreEl.focus();
+    if (this.winOverlayOpen) {
+      this.focusWinOverlay();
+    } else if (restoreEl && restoreEl.isConnected) {
+      restoreEl.focus();
+    }
   }
 
   private syncModalVisibility(focusActiveModal = false): void {
@@ -942,14 +948,20 @@ class ShiftApp {
       onPickBiome: (biome) => {
         this.pickerBiome = biome;
         this.refreshBookPickerBody();
+        body.querySelector<HTMLElement>('[data-picker-back]')?.focus();
       },
       onPickCustom: () => {
         this.pickerBiome = null;
         this.openModal('custom');
       },
       onBack: () => {
+        const prevBiome = this.pickerBiome;
         this.pickerBiome = null;
         this.refreshBookPickerBody();
+        const target =
+          (prevBiome ? body.querySelector<HTMLElement>(`[data-pick-biome="${prevBiome}"]`) : null) ??
+          body.querySelector<HTMLElement>('[data-pick-biome]');
+        target?.focus();
       },
       onChooseBook: (nextBookId) => {
         if (this.active.kind === 'book' && this.active.bookId === nextBookId) this.closeModals();
@@ -1081,8 +1093,11 @@ class ShiftApp {
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         if (this.activeModal === 'books' && this.pickerBiome !== null) {
+          const prevBiome = this.pickerBiome;
           this.pickerBiome = null;
           this.refreshBookPickerBody();
+          const body = this.root.querySelector<HTMLElement>('[data-book-picker-body]');
+          body?.querySelector<HTMLElement>(`[data-pick-biome="${prevBiome}"]`)?.focus();
           return;
         }
         if (this.anyModalOpen()) {
@@ -1150,6 +1165,9 @@ class ShiftApp {
           } else if (this.active.kind === 'custom') {
             this.requestCustomPuzzle();
           }
+        } else if (lower === 'n') {
+          e.preventDefault();
+          this.nextLevel();
         } else if ((vim && (lower === 'x' || e.key === '0')) || (!vim && lower === 'r')) {
           e.preventDefault();
           this.restart();
@@ -1512,6 +1530,13 @@ class ShiftApp {
     overlay.querySelector('[data-win-replay]')?.addEventListener('click', () => this.restart());
     const nextBtn = overlay.querySelector<HTMLButtonElement>('[data-win-next]');
     nextBtn?.addEventListener('click', () => this.nextLevel());
+    if (!this.anyModalOpen()) this.focusWinOverlay();
+  }
+
+  private focusWinOverlay(): void {
+    const overlay = this.root.querySelector<HTMLElement>('[data-win-overlay]');
+    if (!overlay) return;
+    const nextBtn = overlay.querySelector<HTMLButtonElement>('[data-win-next]');
     if (nextBtn && !nextBtn.disabled) nextBtn.focus();
     else overlay.querySelector<HTMLButtonElement>('[data-win-replay]')?.focus();
   }

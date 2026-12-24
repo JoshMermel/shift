@@ -1,5 +1,17 @@
+import { customBiomesForParams, normalizeCustomParams } from './generator';
 import { isBetterTier } from './scoring';
-import type { BookData, GameMode, LevelData, LevelProgress, RewardTier, SettingsState, ThemeMode } from './types';
+import type {
+  Biome,
+  BookData,
+  CustomGenParams,
+  CustomGenResult,
+  GameMode,
+  LevelData,
+  LevelProgress,
+  RewardTier,
+  SettingsState,
+  ThemeMode,
+} from './types';
 
 const PROGRESS_KEY = 'shift-move-progress-v1';
 const SETTINGS_KEY = 'shift-move-settings-v1';
@@ -7,6 +19,29 @@ const LAST_PLAYED_KEY = 'shift-last-played-v1';
 const BOOK_LEVEL_KEY = 'shift-book-level-v1';
 
 export type ProgressMap = Record<string, LevelProgress>;
+
+const VALID_TIERS = new Set<string>(['none', 'stars1', 'stars2', 'stars3', 'trophies']);
+const VALID_BIOMES = new Set<string>(['caves', 'ice', 'forest', 'temple', 'desert', 'swamp', 'tidepool', 'mines']);
+
+export function isValidRewardTier(tier: unknown): tier is RewardTier {
+  return typeof tier === 'string' && VALID_TIERS.has(tier);
+}
+
+function sanitizeLevelProgress(raw: unknown): LevelProgress | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Partial<LevelProgress>;
+  if (
+    typeof obj.bestMoves !== 'number' ||
+    !Number.isInteger(obj.bestMoves) ||
+    obj.bestMoves <= 0 ||
+    !isValidRewardTier(obj.tier)
+  ) {
+    return null;
+  }
+  return { bestMoves: obj.bestMoves, tier: obj.tier };
+}
+
+const hashCache = new WeakMap<LevelData, Partial<Record<GameMode, string>>>();
 
 function fnv1a32(str: string, seed: number): number {
   let h = seed >>> 0;
@@ -22,6 +57,10 @@ function fnv1a32(str: string, seed: number): number {
  * Used as the save key so player progress survives book renumbering or reordering.
  */
 export function puzzleHash(level: LevelData, mode: GameMode): string {
+  const cachedByMode = hashCache.get(level);
+  const cached = cachedByMode?.[mode];
+  if (cached) return cached;
+
   const numSort = (arr?: number[]) => (arr && arr.length > 0 ? arr.slice().sort((a, b) => a - b).join(',') : '');
   const hasLinks = Boolean(level.links && level.links.length > 0);
   const pawnsStr = (hasLinks
@@ -65,7 +104,13 @@ export function puzzleHash(level: LevelData, mode: GameMode): string {
 
   const h1 = fnv1a32(canonical, 0x811c9dc5).toString(16).padStart(8, '0');
   const h2 = fnv1a32(canonical, 0x84222325).toString(16).padStart(8, '0');
-  return `h:${h1}${h2}`;
+  const result = `h:${h1}${h2}`;
+  if (cachedByMode) {
+    cachedByMode[mode] = result;
+  } else {
+    hashCache.set(level, { [mode]: result });
+  }
+  return result;
 }
 
 export function getLevelProgress(map: ProgressMap, level: LevelData, mode: GameMode): LevelProgress | undefined {
@@ -93,8 +138,9 @@ export function migrateProgressToHashes(raw: ProgressMap, books: readonly BookDa
   const out: ProgressMap = {};
   let bookLookup: Map<number, BookData> | null = null;
 
-  for (const [key, entry] of Object.entries(raw)) {
-    if (!entry || typeof entry.bestMoves !== 'number' || typeof entry.tier !== 'string') continue;
+  for (const [key, rawEntry] of Object.entries(raw)) {
+    const entry = sanitizeLevelProgress(rawEntry);
+    if (!entry) continue;
     const m = legacyRe.exec(key);
     if (!m) {
       out[key] = mergeProgressEntry(out[key], entry);
@@ -129,7 +175,12 @@ export function loadProgress(books?: readonly BookData[]): ProgressMap {
       if (res.migrated) saveProgress(res.map);
       return res.map;
     }
-    return map;
+    const sanitized: ProgressMap = {};
+    for (const [key, rawEntry] of Object.entries(map)) {
+      const entry = sanitizeLevelProgress(rawEntry);
+      if (entry) sanitized[key] = entry;
+    }
+    return sanitized;
   } catch {
     return {};
   }
@@ -235,9 +286,95 @@ export function loadBookLevelMap(): Record<number, number> {
     if (!raw) return {};
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-    return parsed as Record<number, number>;
+    const out: Record<number, number> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      const bookId = Number(k);
+      if (Number.isInteger(bookId) && bookId > 0 && typeof v === 'number' && Number.isInteger(v) && v > 0) {
+        out[bookId] = v;
+      }
+    }
+    return out;
   } catch {
     return {};
+  }
+}
+
+export interface SavedCustomSession {
+  params: CustomGenParams;
+  puzzle: CustomGenResult;
+  counter: number;
+  best: LevelProgress | null;
+}
+
+/**
+ * Strictly validates a serialized custom-puzzle session from `sessionStorage` so
+ * schema drift or corrupt storage never throws during render.
+ */
+export function parseCustomSession(raw: string | null): SavedCustomSession | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<SavedCustomSession>;
+    const lv = parsed?.puzzle?.level as Partial<LevelData> | undefined;
+    if (
+      !parsed ||
+      !parsed.puzzle ||
+      !lv ||
+      !parsed.params ||
+      (parsed.puzzle.mode !== 'classic' && parsed.puzzle.mode !== 'ice') ||
+      typeof lv.size !== 'number' ||
+      !Number.isInteger(lv.size) ||
+      lv.size < 3 ||
+      lv.size > 7 ||
+      typeof lv.opt !== 'number' ||
+      !Number.isInteger(lv.opt) ||
+      lv.opt < 1 ||
+      typeof lv.solution !== 'string' ||
+      !Array.isArray(lv.walls) ||
+      !Array.isArray(lv.pawns) ||
+      lv.pawns.length === 0 ||
+      !Array.isArray(lv.goals) ||
+      lv.goals.length === 0
+    ) {
+      return null;
+    }
+    const nCells = lv.size * lv.size;
+    const validCell = (c: unknown): c is number => typeof c === 'number' && Number.isInteger(c) && c >= 0 && c < nCells;
+    if (!lv.walls.every(validCell)) return null;
+    const validPair = (pair: unknown, allowNeutral: boolean): pair is [number, number] =>
+      Array.isArray(pair) &&
+      pair.length === 2 &&
+      typeof pair[0] === 'number' &&
+      Number.isInteger(pair[0]) &&
+      (allowNeutral ? pair[0] >= -1 : pair[0] >= 0) &&
+      pair[0] <= 10 &&
+      validCell(pair[1]);
+    if (!lv.pawns.every((p) => validPair(p, true))) return null;
+    if (!lv.goals.every((g) => validPair(g, false))) return null;
+
+    const normParams = normalizeCustomParams(parsed.params);
+    const validBiomes =
+      Array.isArray(parsed.puzzle.biomes) &&
+      parsed.puzzle.biomes.length > 0 &&
+      parsed.puzzle.biomes.every((b) => typeof b === 'string' && VALID_BIOMES.has(b))
+        ? (parsed.puzzle.biomes as Biome[])
+        : customBiomesForParams(normParams);
+
+    const puzzle: CustomGenResult = {
+      ...parsed.puzzle,
+      biomes: validBiomes,
+      exactMatch: Boolean(parsed.puzzle.exactMatch),
+    };
+    return {
+      params: normParams,
+      puzzle,
+      counter:
+        typeof parsed.counter === 'number' && Number.isInteger(parsed.counter) && parsed.counter > 0
+          ? parsed.counter
+          : 1,
+      best: sanitizeLevelProgress(parsed.best),
+    };
+  } catch {
+    return null;
   }
 }
 
