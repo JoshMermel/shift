@@ -8,7 +8,7 @@ A concise map of how **SHIFT** fits together — state encodings, exact solvers,
 
 Every board is an `N × N` grid (`size ∈ [3, 7]`, `nCells = size * size`, row-major index `pos = r * size + c`):
 
-- **Cells:** `walls: number[]` (permanent stone blocks), optional `cracked: number[]` (Temple one-use bricks), optional `pads: number[]` (Swamp sinking lily pads), optional `currents: [number, Direction][]` (Tide Pool 1-cell post-move drift).
+- **Cells:** `walls: number[]` (permanent stone blocks), optional `cracked: number[]` (Temple one-use bricks), optional `pads: number[]` (Swamp sinking lily pads), optional `currents: [number, Direction][]` (Tide Pool acyclic chained post-move drift until off arrows or blocked).
 - **Entities:** `pawns: [color, pos][]` (`color >= 0` colored dot; `color = -1` Desert neutral `○` dot), `goals: [color, pos][]`, optional `links: [idxA, idxB][]` (Forest rigid 1×2 vine-linked pair), optional `boulders: number[]` (Mines pushable boulder).
 
 ### JS Bit-Packing Budget (`<= 30` bits)
@@ -95,5 +95,6 @@ Each generator writes or updates its target campaign JSON under `src/data/` (for
 | `gen_hybrids.cpp` | Hybrid crossover books (`304`, `402`, `804`) & Intro books (`901–908`) |
 | `gen_lunar_hive.cpp` | `src/data/lunar_books.json` (`909`, `1001–1011`) & `src/data/hive_books.json` (`910`, `1101–1107`) |
 | `gen_tangled_hive.cpp` | Appends `4×4 · Tangled Hive` (`1108`, Hive + Forest) to `src/data/hive_books.json` |
+| `gen_tidepool_chain.cpp` | Generates all 6 Tide Pool books (`907`, `701`, `702`, `703`, `804`, `1006`) under acyclic chained-drift physics |
 
 After regenerating any book, run `npm run check` to verify exact `opt` minimality, 8-symmetry dihedral uniqueness, and content hashes across all 5,750 levels.

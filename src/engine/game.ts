@@ -1,4 +1,4 @@
-import type { Direction, GameMode, LevelData, PawnState, StepOutcome } from './types';
+import type { Direction, DriftFrame, GameMode, LevelData, PawnState, StepOutcome } from './types';
 
 const DIR_DELTA: Record<Direction, [number, number]> = {
   U: [-1, 0],
@@ -40,6 +40,44 @@ export function isSolved(level: LevelData, pawns: PawnState[]): boolean {
     }
   }
   return true;
+}
+
+/**
+ * Returns true if a level's water current tiles contain any directed cycle
+ * (including 2-cell opposing arrows like → ← or larger loops).
+ */
+export function hasCurrentCycle(level: LevelData): boolean {
+  if (!level.currents || level.currents.length === 0) return false;
+  const size = level.size;
+  const nCells = size * size;
+  const wallSet = new Set(level.walls);
+  const nextCell = new Int16Array(nCells).fill(-1);
+  for (const [pos, dir] of level.currents) {
+    const [dr, dc] = DIR_DELTA[dir];
+    const nr = Math.floor(pos / size) + dr;
+    const nc = (pos % size) + dc;
+    if (nr >= 0 && nr < size && nc >= 0 && nc < size) {
+      const np = nr * size + nc;
+      if (!wallSet.has(np)) nextCell[pos] = np;
+    }
+  }
+  // 0 = unvisited, 1 = visiting, 2 = done
+  const state = new Uint8Array(nCells);
+  for (const [start] of level.currents) {
+    if (state[start] !== 0) continue;
+    let cur = start;
+    while (cur >= 0 && state[cur] === 0) {
+      state[cur] = 1;
+      cur = nextCell[cur];
+    }
+    if (cur >= 0 && state[cur] === 1) return true;
+    cur = start;
+    while (cur >= 0 && state[cur] === 1) {
+      state[cur] = 2;
+      cur = nextCell[cur];
+    }
+  }
+  return false;
 }
 
 export function buildPawnUnits(nPawns: number, links?: [number, number][]): number[][] {
@@ -339,79 +377,93 @@ export function stepLevel(
     }
   }
 
-  // Tide Pool (and Mines + Tide Pool River Quarry): Phase 2 simultaneous 1-cell water current drift for dots AND boulders
+  // Tide Pool (and Mines + Tide Pool River Quarry): Phase 2 simultaneous chained water current drift
+  // for dots AND boulders, repeating until no entity rests on an unblocked current arrow.
   if (level.currents && level.currents.length > 0) {
     const currMap = new Map<number, Direction>(level.currents);
     const nPawns = swipePawns.length;
     const nBoulders = hasBoulders ? curBoulders.length : 0;
     const totalEnt = nPawns + nBoulders;
-    const midPos = [...swipePawns.map((p) => p.pos), ...curBoulders];
+    const curPos = [...swipePawns.map((p) => p.pos), ...curBoulders];
     const target = new Array<number>(totalEnt);
     const canDrift = new Array<boolean>(totalEnt).fill(false);
+    const driftedIdSet = new Set<number>();
+    let boulderDrifted = false;
+    const driftFrames: DriftFrame[] = [];
+    const maxDriftTicks = size * size;
 
-    for (let i = 0; i < totalEnt; i++) {
-      const cd = currMap.get(midPos[i]);
-      if (!cd) {
-        target[i] = midPos[i];
-      } else {
-        const [cdr, cdc] = DIR_DELTA[cd];
-        const nr = Math.floor(midPos[i] / size) + cdr;
-        const nc = (midPos[i] % size) + cdc;
-        if (nr < 0 || nr >= size || nc < 0 || nc >= size || wallSet.has(nr * size + nc)) {
-          target[i] = midPos[i];
+    for (let tick = 0; tick < maxDriftTicks; tick++) {
+      for (let i = 0; i < totalEnt; i++) {
+        const cd = currMap.get(curPos[i]);
+        if (!cd) {
+          target[i] = curPos[i];
+          canDrift[i] = false;
         } else {
-          target[i] = nr * size + nc;
-          canDrift[i] = true;
+          const [cdr, cdc] = DIR_DELTA[cd];
+          const nr = Math.floor(curPos[i] / size) + cdr;
+          const nc = (curPos[i] % size) + cdc;
+          if (nr < 0 || nr >= size || nc < 0 || nc >= size || wallSet.has(nr * size + nc)) {
+            target[i] = curPos[i];
+            canDrift[i] = false;
+          } else {
+            target[i] = nr * size + nc;
+            canDrift[i] = true;
+          }
         }
       }
-    }
 
-    let loopChanged = true;
-    while (loopChanged) {
-      loopChanged = false;
-      const statOcc = new Set<number>();
-      const tCount = new Map<number, number>();
-      for (let i = 0; i < totalEnt; i++) {
-        if (!canDrift[i]) statOcc.add(midPos[i]);
-        else tCount.set(target[i], (tCount.get(target[i]) ?? 0) + 1);
-      }
-      for (let i = 0; i < totalEnt; i++) {
-        if (!canDrift[i]) continue;
-        for (let j = i + 1; j < totalEnt; j++) {
-          if (canDrift[j] && target[i] === midPos[j] && target[j] === midPos[i]) {
+      let loopChanged = true;
+      while (loopChanged) {
+        loopChanged = false;
+        const statOcc = new Set<number>();
+        const tCount = new Map<number, number>();
+        for (let i = 0; i < totalEnt; i++) {
+          if (!canDrift[i]) statOcc.add(curPos[i]);
+          else tCount.set(target[i], (tCount.get(target[i]) ?? 0) + 1);
+        }
+        for (let i = 0; i < totalEnt; i++) {
+          if (!canDrift[i]) continue;
+          for (let j = i + 1; j < totalEnt; j++) {
+            if (canDrift[j] && target[i] === curPos[j] && target[j] === curPos[i]) {
+              canDrift[i] = false;
+              canDrift[j] = false;
+              loopChanged = true;
+            }
+          }
+        }
+        if (loopChanged) continue;
+        for (let i = 0; i < totalEnt; i++) {
+          if (!canDrift[i]) continue;
+          if (statOcc.has(target[i]) || (tCount.get(target[i]) ?? 0) > 1) {
             canDrift[i] = false;
-            canDrift[j] = false;
             loopChanged = true;
           }
         }
       }
-      if (loopChanged) continue;
+
+      let anyMovedThisTick = false;
       for (let i = 0; i < totalEnt; i++) {
         if (!canDrift[i]) continue;
-        if (statOcc.has(target[i]) || (tCount.get(target[i]) ?? 0) > 1) {
-          canDrift[i] = false;
-          loopChanged = true;
-        }
+        anyMovedThisTick = true;
+        curPos[i] = target[i];
+        if (i < nPawns) driftedIdSet.add(swipePawns[i].id);
+        else boulderDrifted = true;
       }
+      if (!anyMovedThisTick) break;
+
+      driftFrames.push({
+        pawns: swipePawns.map((p, i) => ({ ...p, pos: curPos[i] })),
+        boulders: hasBoulders ? curPos.slice(nPawns, totalEnt) : undefined,
+      });
     }
 
-    const driftedIds: number[] = [];
-    const finalPawns: PawnState[] = swipePawns.map((p, i) => {
-      if (canDrift[i]) {
-        driftedIds.push(p.id);
-        return { ...p, pos: target[i] };
-      }
-      return p;
-    });
-    let boulderDrifted = false;
+    const driftedIds = Array.from(driftedIdSet);
+    const finalPawns: PawnState[] =
+      driftFrames.length > 0 ? driftFrames[driftFrames.length - 1].pawns : swipePawns;
     const finalBoulders = hasBoulders
-      ? curBoulders.map((bp, bi) => {
-          if (canDrift[nPawns + bi]) {
-            boulderDrifted = true;
-            return target[nPawns + bi];
-          }
-          return bp;
-        })
+      ? driftFrames.length > 0
+        ? driftFrames[driftFrames.length - 1].boulders
+        : curBoulders
       : undefined;
 
     const origBoulders = hasBoulders ? (boulders ?? level.boulders ?? []) : [];
@@ -437,6 +489,7 @@ export function stepLevel(
       nextPawns: finalPawns,
       midPawns: anyDrifted ? swipePawns : undefined,
       midBoulders: anyDrifted && hasBoulders ? curBoulders : undefined,
+      driftFrames: anyDrifted ? driftFrames : undefined,
       driftedIds: anyDrifted ? (driftedIds.length > 0 ? driftedIds : [-1]) : undefined,
       nextBoulders: finalBoulders,
       pushedBoulders: pushedBoulders && pushedBoulders.length > 0 ? pushedBoulders : undefined,
@@ -1460,57 +1513,67 @@ function computeCurrentsHint(
     }
     if (hasBoulder) mid[nPawns] = bpos;
 
-    for (let i = 0; i < totalEnt; i++) {
-      const mp = mid[i];
-      if (!hasCurr[mp]) {
-        target[i] = mp;
-        canDrift[i] = 0;
-      } else {
-        const nr = Math.floor(mp / size) + currDr[mp];
-        const nc = (mp % size) + currDc[mp];
-        if (nr < 0 || nr >= size || nc < 0 || nc >= size || walls[nr * size + nc]) {
+    for (let tick = 0; tick < nCells; tick++) {
+      for (let i = 0; i < totalEnt; i++) {
+        const mp = mid[i];
+        if (!hasCurr[mp]) {
           target[i] = mp;
           canDrift[i] = 0;
         } else {
-          target[i] = nr * size + nc;
-          canDrift[i] = 1;
+          const nr = Math.floor(mp / size) + currDr[mp];
+          const nc = (mp % size) + currDc[mp];
+          if (nr < 0 || nr >= size || nc < 0 || nc >= size || walls[nr * size + nc]) {
+            target[i] = mp;
+            canDrift[i] = 0;
+          } else {
+            target[i] = nr * size + nc;
+            canDrift[i] = 1;
+          }
         }
       }
-    }
 
-    let changed = true;
-    while (changed) {
-      changed = false;
-      statOcc.fill(0);
-      tCount.fill(0);
-      for (let i = 0; i < totalEnt; i++) {
-        if (!canDrift[i]) statOcc[mid[i]] = 1;
-        else tCount[target[i]]++;
-      }
-      for (let i = 0; i < totalEnt; i++) {
-        if (!canDrift[i]) continue;
-        for (let j = i + 1; j < totalEnt; j++) {
-          if (canDrift[j] && target[i] === mid[j] && target[j] === mid[i]) {
+      let changed = true;
+      while (changed) {
+        changed = false;
+        statOcc.fill(0);
+        tCount.fill(0);
+        for (let i = 0; i < totalEnt; i++) {
+          if (!canDrift[i]) statOcc[mid[i]] = 1;
+          else tCount[target[i]]++;
+        }
+        for (let i = 0; i < totalEnt; i++) {
+          if (!canDrift[i]) continue;
+          for (let j = i + 1; j < totalEnt; j++) {
+            if (canDrift[j] && target[i] === mid[j] && target[j] === mid[i]) {
+              canDrift[i] = 0;
+              canDrift[j] = 0;
+              changed = true;
+            }
+          }
+        }
+        if (changed) continue;
+        for (let i = 0; i < totalEnt; i++) {
+          if (!canDrift[i]) continue;
+          if (statOcc[target[i]] || tCount[target[i]] > 1) {
             canDrift[i] = 0;
-            canDrift[j] = 0;
             changed = true;
           }
         }
       }
-      if (changed) continue;
+
+      let anyMoved = false;
       for (let i = 0; i < totalEnt; i++) {
-        if (!canDrift[i]) continue;
-        if (statOcc[target[i]] || tCount[target[i]] > 1) {
-          canDrift[i] = 0;
-          changed = true;
+        if (canDrift[i]) {
+          mid[i] = target[i];
+          anyMoved = true;
         }
       }
+      if (!anyMoved) break;
     }
 
     let res = 0;
     for (let i = 0; i < totalEnt; i++) {
-      const fp = canDrift[i] ? target[i] : mid[i];
-      res |= fp << (bits * i);
+      res |= mid[i] << (bits * i);
     }
     return res;
   };

@@ -9,7 +9,14 @@ import rawMines from '../data/mines_books.json';
 import rawSwamp from '../data/swamp_books.json';
 import rawTemple from '../data/temple_books.json';
 import rawTidePool from '../data/tidepool_books.json';
-import { computeOptimalHint, computeOptimalHintDetailed, createInitialPawns, isSolved, stepLevel } from './game';
+import {
+  computeOptimalHint,
+  computeOptimalHintDetailed,
+  createInitialPawns,
+  hasCurrentCycle,
+  isSolved,
+  stepLevel,
+} from './game';
 import { planMoveRender } from './movePlan';
 import { generateCustomLevel, normalizeCustomParams } from './generator';
 import { evaluateTier, getThresholds, nextTierPrompt } from './scoring';
@@ -239,19 +246,126 @@ describe('SHIFT 10-biome campaign integrity (65 books · 5,750 levels)', () => {
     expect(right.solved).toBe(true);
   });
 
-  it('Tide Pool returns midPawns & driftedIds for upstream wash-back no-op moves (Book 701 Level 1)', () => {
-    const book701 = tidePoolCampaign.books.find((b) => b.id === 701)!;
-    const lv = book701.levels[0];
-    const start = createInitialPawns(lv);
-    const afterDown = stepLevel(lv, start, 'D', 'classic');
-    expect(afterDown.changed).toBe(true);
-    // Going Left steps green dot onto cell 12 ('R' current), which pushes it right back to 13
-    const afterLeft = stepLevel(lv, afterDown.nextPawns, 'L', 'classic');
-    expect(afterLeft.changed).toBe(false);
-    expect(afterLeft.midPawns).toBeDefined();
-    expect(afterLeft.midPawns![2].pos).toBe(12);
-    expect(afterLeft.nextPawns[2].pos).toBe(13);
-    expect(afterLeft.driftedIds).toEqual([2]);
+  it('Tide Pool enforces acyclic currents, chains until blocked or off arrows, and returns driftFrames', () => {
+    // 1. Wash-back no-op: stepping left onto a right-pointing arrow washes dot back
+    const washLv = {
+      id: 1,
+      size: 4,
+      opt: 1,
+      solution: 'R',
+      walls: [],
+      currents: [[5, 'R']] as [number, Direction][],
+      pawns: [[0, 6]] as [number, number][],
+      goals: [[0, 7]] as [number, number][],
+    };
+    const wash = stepLevel(washLv, createInitialPawns(washLv), 'L', 'classic');
+    expect(wash.changed).toBe(false);
+    expect(wash.midPawns![0].pos).toBe(5);
+    expect(wash.nextPawns[0].pos).toBe(6);
+    expect(wash.driftedIds).toEqual([0]);
+    expect(wash.driftFrames).toHaveLength(1);
+
+    // 2. Multi-cell corner chain: stepping onto cell 1 (R) -> cell 2 (D) -> cell 6 (off arrows)
+    const chainLv = {
+      id: 2,
+      size: 4,
+      opt: 1,
+      solution: 'R',
+      walls: [],
+      currents: [
+        [1, 'R'],
+        [2, 'D'],
+      ] as [number, Direction][],
+      pawns: [[0, 0]] as [number, number][],
+      goals: [[0, 6]] as [number, number][],
+    };
+    const chain = stepLevel(chainLv, createInitialPawns(chainLv), 'R', 'classic');
+    expect(chain.changed).toBe(true);
+    expect(chain.solved).toBe(true);
+    expect(chain.midPawns![0].pos).toBe(1);
+    expect(chain.driftFrames).toHaveLength(2);
+    expect(chain.driftFrames![0].pawns[0].pos).toBe(2);
+    expect(chain.driftFrames![1].pawns[0].pos).toBe(6);
+    expect(chain.nextPawns[0].pos).toBe(6);
+
+    // 3. Blocking on an arrow: dot stops on cell 1 (R) ONLY because another dot blocks cell 2
+    const blockLv = {
+      id: 3,
+      size: 4,
+      opt: 2,
+      solution: 'RD',
+      walls: [3],
+      currents: [[1, 'R']] as [number, Direction][],
+      pawns: [
+        [0, 0],
+        [1, 2],
+      ] as [number, number][],
+      goals: [
+        [0, 5],
+        [1, 6],
+      ] as [number, number][],
+    };
+    const blocked = stepLevel(blockLv, createInitialPawns(blockLv), 'R', 'classic');
+    expect(blocked.changed).toBe(true);
+    expect(blocked.nextPawns[0].pos).toBe(1); // blocked by pawn 1 at cell 2
+    expect(blocked.nextPawns[1].pos).toBe(2);
+
+    // 4. Campaign-wide invariant: ZERO current cycles & NO entity ever rests on an unblocked arrow
+    const tideBookIds = [907, 701, 702, 703, 804, 1006];
+    const dirDelta: Record<Direction, [number, number]> = { U: [-1, 0], D: [1, 0], L: [0, -1], R: [0, 1] };
+    for (const bid of tideBookIds) {
+      const book = allBooks.find((b) => b.id === bid)!;
+      expect(book).toBeDefined();
+      for (const lv of book.levels) {
+        expect(hasCurrentCycle(lv), `book ${bid} lv ${lv.id} must have acyclic currents`).toBe(false);
+        const currMap = new Map<number, Direction>(lv.currents ?? []);
+        const wallSet = new Set(lv.walls);
+        let pawns = createInitialPawns(lv);
+        let boulders = lv.boulders ? lv.boulders.slice() : [];
+        for (let i = 0; i < lv.solution.length; i++) {
+          const out = stepLevel(lv, pawns, lv.solution[i] as Direction, book.mode, [], [], boulders);
+          pawns = out.nextPawns;
+          boulders = out.nextBoulders ?? boulders;
+          // Verify no entity rests on an unblocked arrow after the move settles
+          // (only valid stops on an arrow: wall/edge ahead, occupied cell ahead, or two arrows colliding on the same target)
+          const entPos = [...pawns.map((p) => p.pos), ...boulders];
+          const occ = new Set(entPos);
+          const targetCounts = new Map<number, number>();
+          for (const pos of entPos) {
+            const cd = currMap.get(pos);
+            if (!cd) continue;
+            const [dr, dc] = dirDelta[cd];
+            const nr = Math.floor(pos / lv.size) + dr;
+            const nc = (pos % lv.size) + dc;
+            if (nr >= 0 && nr < lv.size && nc >= 0 && nc < lv.size) {
+              const nextPos = nr * lv.size + nc;
+              if (!wallSet.has(nextPos)) {
+                targetCounts.set(nextPos, (targetCounts.get(nextPos) ?? 0) + 1);
+              }
+            }
+          }
+          for (const pos of entPos) {
+            const cd = currMap.get(pos);
+            if (!cd) continue;
+            const [dr, dc] = dirDelta[cd];
+            const nr = Math.floor(pos / lv.size) + dr;
+            const nc = (pos % lv.size) + dc;
+            const nextPos = nr * lv.size + nc;
+            const blockedAhead =
+              nr < 0 ||
+              nr >= lv.size ||
+              nc < 0 ||
+              nc >= lv.size ||
+              wallSet.has(nextPos) ||
+              occ.has(nextPos) ||
+              (targetCounts.get(nextPos) ?? 0) > 1;
+            expect(blockedAhead, `book ${bid} lv ${lv.id} step ${i}: entity at ${pos} rests on unblocked ${cd}`).toBe(
+              true
+            );
+          }
+        }
+      }
+    }
   });
 
   it('reward tiers and one-tier-better prompts work cleanly', () => {
@@ -535,16 +649,31 @@ describe('Temple & Crumbling Bricks optimal hints after shattering a brick', () 
     }
   });
 
-  it('Book 804 Lv 9 rapid D then U flushes interrupted drift and keeps boulder drawn at cell 22', () => {
-    const book = allBooks.find((b) => b.id === 804)!;
-    const lv = book.levels[8]; // level 9
-    expect(lv.id).toBe(9);
+  it('River Quarry rapid D then U flushes interrupted chained boulder drift and keeps boulder synced', () => {
+    // Move 1 (D): pawn 0 at cell 6 shoves boulder 11 -> 16 (R) -> drifts 16 -> 17 (R) -> 18.
+    // Move 2 (U): arrives while Move 1's drift timer is still pending; does NOT push the boulder.
+    const lv = {
+      id: 9,
+      size: 5,
+      opt: 2,
+      solution: 'DU',
+      walls: [],
+      boulders: [11],
+      currents: [
+        [16, 'R'],
+        [17, 'R'],
+      ] as [number, Direction][],
+      pawns: [[0, 6]] as [number, number][],
+      goals: [[0, 6]] as [number, number][],
+    };
     const p0 = createInitialPawns(lv);
-    const b0 = lv.boulders!.slice();
+    const b0 = lv.boulders.slice();
 
-    // Move 1 (D): schedules a currents drift timer that lands the boulder at out1.nextBoulders
-    const out1 = stepLevel(lv, p0, 'D', book.mode, [], [], b0);
+    // Move 1 (D): schedules a multi-frame currents drift timer landing the boulder at cell 18
+    const out1 = stepLevel(lv, p0, 'D', 'classic', [], [], b0);
     expect(out1.changed).toBe(true);
+    expect(out1.midBoulders).toEqual([16]);
+    expect(out1.nextBoulders).toEqual([18]);
     const plan1 = planMoveRender({
       hadPendingDrift: false,
       prevPawns: p0,
@@ -553,16 +682,17 @@ describe('Temple & Crumbling Bricks optimal hints after shattering a brick', () 
       outcome: out1,
     });
     expect(plan1.deferred).toBeDefined();
-    expect(plan1.immediate.boulders).toEqual(out1.midBoulders);
-    expect(plan1.deferred!.boulders).toEqual(out1.nextBoulders);
+    expect(plan1.deferredFrames).toHaveLength(2);
+    expect(plan1.immediate.boulders).toEqual([16]);
+    expect(plan1.deferred!.boulders).toEqual([18]);
 
     // Move 2 (U) arrives 30ms later while Move 1's drift timer is still pending (hadPendingDrift = true).
     // Even though Move 2 does not push the boulder, the render plan must flush Move 1's final boulder
-    // cell AND explicitly sync immediate.boulders to cell 22.
-    const out2 = stepLevel(lv, out1.nextPawns, 'U', book.mode, [], [], out1.nextBoulders!);
+    // cell AND explicitly sync immediate.boulders to cell 18.
+    const out2 = stepLevel(lv, out1.nextPawns, 'U', 'classic', [], [], out1.nextBoulders!);
     expect(out2.changed).toBe(true);
     expect(out2.pushedBoulders).toBeUndefined();
-    expect(out2.nextBoulders).toEqual([22]);
+    expect(out2.nextBoulders).toEqual([18]);
 
     const plan2 = planMoveRender({
       hadPendingDrift: true,
@@ -571,8 +701,8 @@ describe('Temple & Crumbling Bricks optimal hints after shattering a brick', () 
       hasBoulders: true,
       outcome: out2,
     });
-    expect(plan2.flushBeforeMove?.boulders).toEqual(out1.nextBoulders);
-    expect(plan2.immediate.boulders).toEqual([22]);
+    expect(plan2.flushBeforeMove?.boulders).toEqual([18]);
+    expect(plan2.immediate.boulders).toEqual([18]);
   });
 });
 
@@ -770,7 +900,10 @@ describe('On-the-fly custom level generator', () => {
 
       if (tc.params.cracked) expect(broke).toBeGreaterThan(0);
       if (tc.params.pads) expect(sunk).toBeGreaterThan(0);
-      if (tc.params.currents) expect(drifted).toBeGreaterThan(0);
+      if (tc.params.currents) {
+        expect(drifted).toBeGreaterThan(0);
+        expect(hasCurrentCycle(lv)).toBe(false);
+      }
       if (tc.params.boulder) expect(pushed).toBeGreaterThan(0);
 
       // Live optimal hint solver must solve from start in exact `opt` moves!

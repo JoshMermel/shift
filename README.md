@@ -35,7 +35,7 @@ SHIFT is an independent tribute to Nitako's discontinued Android game **Move: A 
 - **Swamp (Intro + 2 Core + 2 Crossovers — Woodblock + Bassoon)** — **Sinking Lily Pads**: walkable pads floating over water that sink into impassable water once left unoccupied.
   - Core: `Intro`, `4×4 · Lily Pads`, `5×5 · Lily Pads`
   - Crossovers: `5×5 · Frozen Marsh` (Ice + Swamp), `5×5 · Crater Pools` (Lunar + Swamp)
-- **Tide Pool (Intro + 2 Core + 3 Crossovers — Steel Pan + Ocean Shimmer)** — **Water Currents**: directional chevron tiles that drift resting dots (and boulders!) 1 cell after each move.
+- **Tide Pool (Intro + 2 Core + 3 Crossovers — Steel Pan + Ocean Shimmer)** — **Water Currents**: directional chevron tiles that sweep dots (and boulders!) along arrows until off currents or blocked.
   - Core: `Intro`, `4×4 · Currents`, `5×5 · Currents`
   - Crossovers: `5×5 · Riptide` (Ice + Tide Pool), `5×5 · River Quarry` (Mines + Tide Pool), `5×5 · Lunar Tides` (Lunar + Tide Pool)
 - **Mines (Intro + 2 Core + 3 Crossovers — Bass Pizzicato + Stone Clack)** — **Pushable Boulders**: heavy stone blocks that act like walls unless a dot shoves them 1 cell into open space.

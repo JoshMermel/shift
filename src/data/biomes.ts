@@ -81,8 +81,8 @@ export const BIOMES: readonly BiomeMeta[] = [
   {
     id: 'tidepool',
     name: 'Tide Pool',
-    blurb: 'Currents drift resting dots 1 cell',
-    rule: 'After each move, dots resting on a current drift 1 cell along its arrow.',
+    blurb: 'Currents sweep dots along arrows',
+    rule: 'After each move, dots on a current drift along its arrows until off currents or blocked.',
   },
   {
     id: 'mines',

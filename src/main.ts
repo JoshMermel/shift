@@ -659,17 +659,24 @@ class ShiftApp {
 
     if (!outcome.changed) {
       if (renderPlan.deferred) {
-        const deferred = renderPlan.deferred;
+        const frames = renderPlan.deferredFrames ?? [renderPlan.deferred];
         this.boardView?.updatePawns(renderPlan.immediate.pawns, outcome.blockedIds, dir, outcome.maxSlideCells);
         if (renderPlan.immediate.boulders) this.boardView?.updateBoulders(renderPlan.immediate.boulders);
         sound.playDrift(ctx.biomes);
         haptics.blocked();
         const beatMs = ctx.mode === 'ice' ? Math.min(185, 100 + outcome.maxSlideCells * 20) : 120;
-        this.driftTimer = window.setTimeout(() => {
-          this.driftTimer = null;
-          this.boardView?.updatePawns(deferred.pawns, [], null, 1);
-          if (deferred.boulders) this.boardView?.updateBoulders(deferred.boulders);
-        }, beatMs);
+        const stepMs = 95;
+        const playFrame = (idx: number): void => {
+          const frame = frames[idx];
+          this.boardView?.updatePawns(frame.pawns, [], null, 1);
+          if (frame.boulders) this.boardView?.updateBoulders(frame.boulders);
+          if (idx + 1 < frames.length) {
+            this.driftTimer = window.setTimeout(() => playFrame(idx + 1), stepMs);
+          } else {
+            this.driftTimer = null;
+          }
+        };
+        this.driftTimer = window.setTimeout(() => playFrame(0), beatMs);
         return;
       }
       sound.playBlocked(ctx.biomes);
@@ -686,24 +693,32 @@ class ShiftApp {
     this.historyIndex++;
 
     if (renderPlan.deferred) {
-      const deferred = renderPlan.deferred;
+      const frames = renderPlan.deferredFrames ?? [renderPlan.deferred];
       const moveIdx = this.historyIndex - 1;
       this.boardView?.updatePawns(renderPlan.immediate.pawns, outcome.blockedIds, dir, outcome.maxSlideCells);
       if (renderPlan.immediate.boulders) this.boardView?.updateBoulders(renderPlan.immediate.boulders);
       sound.playMove(moveIdx, false, ctx.biomes);
       if (outcome.pushedBoulders && outcome.pushedBoulders.length > 0) sound.playBoulderPush();
       const beatMs = ctx.mode === 'ice' ? Math.min(200, 105 + outcome.maxSlideCells * 22) : 135;
-      this.driftTimer = window.setTimeout(() => {
-        this.driftTimer = null;
-        this.boardView?.updatePawns(deferred.pawns, [], null, 1);
-        if (deferred.boulders) this.boardView?.updateBoulders(deferred.boulders);
-        if (!outcome.solved) {
+      const stepMs = 95;
+      const totalDriftMs = beatMs + (frames.length - 1) * stepMs;
+      const playFrame = (idx: number): void => {
+        const frame = frames[idx];
+        this.boardView?.updatePawns(frame.pawns, [], null, 1);
+        if (frame.boulders) this.boardView?.updateBoulders(frame.boulders);
+        if (idx === 0 && !outcome.solved) {
           sound.playDrift(ctx.biomes);
-          if (outcome.newlySeatedIds.length > 0) haptics.seated();
         }
-      }, beatMs);
+        if (idx + 1 < frames.length) {
+          this.driftTimer = window.setTimeout(() => playFrame(idx + 1), stepMs);
+        } else {
+          this.driftTimer = null;
+          if (!outcome.solved && outcome.newlySeatedIds.length > 0) haptics.seated();
+        }
+      };
+      this.driftTimer = window.setTimeout(() => playFrame(0), beatMs);
 
-      if (outcome.solved) this.completeSolve(ctx.level, ctx.mode, ctx.biomes, beatMs);
+      if (outcome.solved) this.completeSolve(ctx.level, ctx.mode, ctx.biomes, totalDriftMs);
       else this.updatePlayHud();
       return;
     }
@@ -1311,7 +1326,7 @@ class ShiftApp {
         }
       } else if (hasLinks && hasCracked) ruleNote = 'Linked dots · bricks break on impact';
       else if (hasNeutral && hasCracked) ruleNote = '○ has no goal · bricks break on impact';
-      else if (hasBoulders && hasCurrents) ruleNote = 'Push boulders · currents drift dots & boulders';
+      else if (hasBoulders && hasCurrents) ruleNote = 'Push boulders · currents sweep dots & boulders';
       else if (hasNeutral) ruleNote = `${modePrefix}○ has no goal`;
       else if (hasLinks)
         ruleNote =
@@ -1320,7 +1335,7 @@ class ShiftApp {
             : `${modePrefix}linked dots move as one`;
       else if (hasCracked) ruleNote = `${modePrefix}bricks break on impact`;
       else if (hasPads) ruleNote = `${modePrefix}pads sink when left`;
-      else if (hasCurrents) ruleNote = `${modePrefix}currents drift resting dots 1 cell`;
+      else if (hasCurrents) ruleNote = `${modePrefix}currents sweep dots along arrows`;
       else if (hasBoulders) ruleNote = `${modePrefix}shove boulders 1 cell`;
       else if (book.mode === 'ice') ruleNote = 'Dots slide to walls';
       else if (book.mode === 'lunar') ruleNote = 'Dots leap 2 spaces until clipped';

@@ -22,7 +22,7 @@ export interface LevelData {
   cracked?: number[];
   /** Optional sinking lily pads (walkable floor that sinks into impassable water once left unoccupied) */
   pads?: number[];
-  /** Optional water current tiles [cellIndex, dir] that drift any resting dot/boulder 1 cell after each move */
+  /** Optional water current tiles [cellIndex, dir] that sweep resting dots/boulders along arrows until off currents or blocked */
   currents?: [number, Direction][];
   /** Optional pushable stone boulders (Mines: act as walls unless shoved 1 cell by a dot) */
   boulders?: number[];
@@ -58,6 +58,11 @@ export interface PawnState {
   pos: number;
 }
 
+export interface DriftFrame {
+  pawns: PawnState[];
+  boulders?: number[];
+}
+
 export interface StepOutcome {
   changed: boolean;
   nextPawns: PawnState[];
@@ -80,6 +85,8 @@ export interface StepOutcome {
   driftedIds?: number[];
   /** Intermediate boulder positions after swipe and before Tide Pool current drift (River Quarry) */
   midBoulders?: number[];
+  /** Step-by-step post-swipe drift frames (one per chained current tick) */
+  driftFrames?: DriftFrame[];
   /** Updated boulder positions after a Mines move */
   nextBoulders?: number[];
   /** Indices of boulders shoved during this move */

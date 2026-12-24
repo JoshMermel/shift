@@ -627,9 +627,21 @@ function generateGimmickLevel(
         for (let d = 0; d < 4; d++) {
           const nr = r + DIR_DELTA[d][0];
           const nc = c + DIR_DELTA[d][1];
-          if (nr >= 0 && nr < size && nc >= 0 && nc < size && !walls[nr * size + nc]) {
-            validDirs.push(d);
+          if (nr < 0 || nr >= size || nc < 0 || nc >= size || walls[nr * size + nc]) continue;
+          // Enforce acyclic currents (DAG): reject any direction that forms a directed cycle
+          let createsCycle = false;
+          let walk = nr * size + nc;
+          for (let steps = 0; steps < nCells && hasCurr[walk]; steps++) {
+            const wr = Math.floor(walk / size) + currDr[walk];
+            const wc = (walk % size) + currDc[walk];
+            if (wr < 0 || wr >= size || wc < 0 || wc >= size) break;
+            walk = wr * size + wc;
+            if (walk === cell) {
+              createsCycle = true;
+              break;
+            }
           }
+          if (!createsCycle) validDirs.push(d);
         }
         if (validDirs.length === 0) continue;
         const dPick = validDirs[randInt(rng, 0, validDirs.length - 1)];
@@ -974,53 +986,63 @@ function generateGimmickLevel(
       if (useBoulder) midEnt[totalPawns] = bpos;
 
       if (useCurrents) {
-        for (let i = 0; i < totalEnt; i++) {
-          const mp = midEnt[i];
-          if (!hasCurr[mp]) {
-            targetEnt[i] = mp;
-            canDrift[i] = 0;
-          } else {
-            const nr = Math.floor(mp / size) + currDr[mp];
-            const nc = (mp % size) + currDc[mp];
-            if (nr < 0 || nr >= size || nc < 0 || nc >= size || walls[nr * size + nc]) {
+        for (let tick = 0; tick < nCells; tick++) {
+          for (let i = 0; i < totalEnt; i++) {
+            const mp = midEnt[i];
+            if (!hasCurr[mp]) {
               targetEnt[i] = mp;
               canDrift[i] = 0;
             } else {
-              targetEnt[i] = nr * size + nc;
-              canDrift[i] = 1;
+              const nr = Math.floor(mp / size) + currDr[mp];
+              const nc = (mp % size) + currDc[mp];
+              if (nr < 0 || nr >= size || nc < 0 || nc >= size || walls[nr * size + nc]) {
+                targetEnt[i] = mp;
+                canDrift[i] = 0;
+              } else {
+                targetEnt[i] = nr * size + nc;
+                canDrift[i] = 1;
+              }
             }
           }
-        }
-        let changed = true;
-        while (changed) {
-          changed = false;
-          statOcc.fill(0);
-          tCount.fill(0);
-          for (let i = 0; i < totalEnt; i++) {
-            if (!canDrift[i]) statOcc[midEnt[i]] = 1;
-            else tCount[targetEnt[i]]++;
-          }
-          for (let i = 0; i < totalEnt; i++) {
-            if (!canDrift[i]) continue;
-            for (let j = i + 1; j < totalEnt; j++) {
-              if (canDrift[j] && targetEnt[i] === midEnt[j] && targetEnt[j] === midEnt[i]) {
+          let changed = true;
+          while (changed) {
+            changed = false;
+            statOcc.fill(0);
+            tCount.fill(0);
+            for (let i = 0; i < totalEnt; i++) {
+              if (!canDrift[i]) statOcc[midEnt[i]] = 1;
+              else tCount[targetEnt[i]]++;
+            }
+            for (let i = 0; i < totalEnt; i++) {
+              if (!canDrift[i]) continue;
+              for (let j = i + 1; j < totalEnt; j++) {
+                if (canDrift[j] && targetEnt[i] === midEnt[j] && targetEnt[j] === midEnt[i]) {
+                  canDrift[i] = 0;
+                  canDrift[j] = 0;
+                  changed = true;
+                }
+              }
+            }
+            if (changed) continue;
+            for (let i = 0; i < totalEnt; i++) {
+              if (!canDrift[i]) continue;
+              if (statOcc[targetEnt[i]] || tCount[targetEnt[i]] > 1) {
                 canDrift[i] = 0;
-                canDrift[j] = 0;
                 changed = true;
               }
             }
           }
-          if (changed) continue;
+          let anyMoved = false;
           for (let i = 0; i < totalEnt; i++) {
-            if (!canDrift[i]) continue;
-            if (statOcc[targetEnt[i]] || tCount[targetEnt[i]] > 1) {
-              canDrift[i] = 0;
-              changed = true;
+            if (canDrift[i]) {
+              midEnt[i] = targetEnt[i];
+              anyMoved = true;
             }
           }
+          if (!anyMoved) break;
         }
-        for (let i = 0; i < totalPawns; i++) nxtSlots[i] = canDrift[i] ? targetEnt[i] : midEnt[i];
-        if (useBoulder) bpos = canDrift[totalPawns] ? targetEnt[totalPawns] : midEnt[totalPawns];
+        for (let i = 0; i < totalPawns; i++) nxtSlots[i] = midEnt[i];
+        if (useBoulder) bpos = midEnt[totalPawns];
       } else {
         for (let i = 0; i < totalPawns; i++) nxtSlots[i] = midEnt[i];
       }

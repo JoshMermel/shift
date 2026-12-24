@@ -13,11 +13,13 @@ export interface MoveRenderPlan {
     pawns: PawnState[];
     boulders?: number[];
   };
-  /** Deferred post-drift render (Tide Pool / River Quarry currents) */
+  /** Final deferred post-drift render (Tide Pool / River Quarry currents) */
   deferred?: {
     pawns: PawnState[];
     boulders?: number[];
   };
+  /** Step-by-step deferred drift frames (length >= 1 whenever deferred is defined) */
+  deferredFrames?: BoardRenderSnapshot[];
 }
 
 /**
@@ -45,16 +47,27 @@ export function planMoveRender(params: {
 
   if (!outcome.changed) {
     if (hasDriftBeat) {
+      const frames: BoardRenderSnapshot[] =
+        outcome.driftFrames && outcome.driftFrames.length > 0
+          ? outcome.driftFrames.map((f) => ({
+              pawns: f.pawns,
+              boulders: outcome.midBoulders ? f.boulders : undefined,
+            }))
+          : [
+              {
+                pawns: prevPawns,
+                boulders: outcome.midBoulders ? prevBoulders : undefined,
+              },
+            ];
+      const last = frames[frames.length - 1];
       return {
         flushBeforeMove,
         immediate: {
           pawns: outcome.midPawns!,
           boulders: outcome.midBoulders,
         },
-        deferred: {
-          pawns: prevPawns,
-          boulders: outcome.midBoulders ? prevBoulders : undefined,
-        },
+        deferred: last,
+        deferredFrames: frames,
       };
     }
     return {
@@ -66,16 +79,27 @@ export function planMoveRender(params: {
   }
 
   if (hasDriftBeat) {
+    const frames: BoardRenderSnapshot[] =
+      outcome.driftFrames && outcome.driftFrames.length > 0
+        ? outcome.driftFrames.map((f) => ({
+            pawns: f.pawns,
+            boulders: hasBoulders ? (f.boulders ?? nextBoulders) : f.boulders,
+          }))
+        : [
+            {
+              pawns: outcome.nextPawns,
+              boulders: hasBoulders ? nextBoulders : outcome.nextBoulders,
+            },
+          ];
+    const last = frames[frames.length - 1];
     return {
       flushBeforeMove,
       immediate: {
         pawns: outcome.midPawns!,
         boulders: outcome.midBoulders,
       },
-      deferred: {
-        pawns: outcome.nextPawns,
-        boulders: hasBoulders ? nextBoulders : outcome.nextBoulders,
-      },
+      deferred: last,
+      deferredFrames: frames,
     };
   }
 
