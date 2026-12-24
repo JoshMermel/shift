@@ -1261,6 +1261,10 @@ h1 {
   min-height: 0;
 }
 
+.modal-scroll > * {
+  flex-shrink: 0;
+}
+
 .gen-panel-modal {
   border: none;
   border-radius: 0;
