@@ -177,7 +177,7 @@ describe('Site assets, metadata, accessibility & zero-external-network checks', 
 });
 
 describe('Content-hashed progress storage & legacy migration', () => {
-  it('all 3,600 campaign levels produce 3,600 distinct content hashes', () => {
+  it('all 3,800 campaign levels produce 3,800 distinct content hashes', () => {
     const hashes = new Set<string>();
     for (const book of allBooks) {
       for (const lv of book.levels) {
@@ -187,10 +187,10 @@ describe('Content-hashed progress storage & legacy migration', () => {
         hashes.add(h);
       }
     }
-    expect(hashes.size).toBe(3600);
+    expect(hashes.size).toBe(3800);
   });
 
-  it('all 3,600 campaign levels are unique up to rotation, reflection, and color relabeling', () => {
+  it('all 3,800 campaign levels are unique up to rotation, reflection, and color relabeling', () => {
     const seen = new Map<string, string>();
     for (const book of allBooks) {
       for (const lv of book.levels) {
@@ -201,7 +201,7 @@ describe('Content-hashed progress storage & legacy migration', () => {
         seen.set(key, label);
       }
     }
-    expect(seen.size).toBe(3600);
+    expect(seen.size).toBe(3800);
   });
 
   it('migrates legacy bookId:levelId save keys to content hashes while preserving best moves & tier', () => {

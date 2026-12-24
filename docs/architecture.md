@@ -56,7 +56,7 @@ LevelData + live state (pawns, cracked, pads, boulders)
 
 | Module | Responsibility |
 | --- | --- |
-| `src/data/biomes.ts` | Loads the 8 campaign JSONs (`36` books, `3,600` levels), biome metadata, and crossover membership (`alsoIn`) |
+| `src/data/biomes.ts` | Loads the 8 campaign JSONs (`44` books, `3,800` levels), biome metadata, and crossover membership (`alsoIn`) |
 | `src/main.ts` | Board-first app controller: hash routing (`#/book/:b/level/:l`, `#/custom/play`), input (keyboard/Vim + full-page mobile swipe), undo/redo history, audio/haptics, `.inert` modal focus management |
 | `src/ui/boardView.ts` | Flat DOM/SVG board renderer, CSS-transformed pawn/boulder/vine animations, tile shatter/sink transitions, hint/undo badges |
 | `src/ui/modals.ts` | Pure renderers for Settings, Biome/Book Picker, Browse grid, and Custom Generator modals |
