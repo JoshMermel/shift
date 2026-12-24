@@ -246,7 +246,7 @@ int main() {
   const int TOTAL = 100;
   map<int, int> needed;
   for (int i = 0; i < TOTAL; i++) {
-    int opt = 6 + int((double(i) / double(TOTAL - 1)) * 7.0 + 0.5); // smooth 6 -> 13 ramp
+    int opt = 5 + int((double(i) / double(TOTAL - 1)) * 4.0 + 0.5); // smooth 5 -> 9 ramp
     needed[opt]++;
   }
   map<int, vector<LevelOut>> buckets;

@@ -1078,17 +1078,17 @@ int main() {
 
   cout << "=== Generating Lunar Biome (12 books · 1,125 levels) ===\n";
   auto l909  = generateLunarBook(LK_PLAIN,  4, 3, 2, 2, 0, makeRamp(25, 3, 7),  true,  false, rng, usedLunar, "909 Intro");
-  auto l1001 = generateLunarBook(LK_PLAIN,  4, 3, 3, 1, 0, makeRamp(100, 6, 12), false, true,  rng, usedLunar, "1001 4x4 1-Color");
-  auto l1002 = generateLunarBook(LK_PLAIN,  4, 3, 3, 3, 0, makeRamp(100, 7, 14), false, true,  rng, usedLunar, "1002 4x4 3-Colors");
-  auto l1003 = generateLunarBook(LK_PLAIN,  5, 4, 2, 2, 0, makeRamp(100, 7, 14), false, true,  rng, usedLunar, "1003 5x5 2-Dots");
-  auto l1004 = generateLunarBook(LK_PLAIN,  5, 5, 3, 3, 0, makeRamp(100, 8, 15), false, true,  rng, usedLunar, "1004 5x5 3-Colors");
-  auto l1005 = generateLunarBook(LK_PLAIN,  6, 7, 2, 2, 0, makeRamp(100, 8, 15), false, true,  rng, usedLunar, "1005 6x6 2-Dots");
-  auto l1006 = generateLunarBook(LK_TIDE,   5, 4, 3, 3, 0, makeRamp(100, 8, 14), false, false, rng, usedLunar, "1006 Lunar Tides");
-  auto l1007 = generateLunarBook(LK_TEMPLE, 5, 3, 3, 3, 0, makeRamp(100, 8, 14), false, false, rng, usedLunar, "1007 Crater Ruins");
-  auto l1008 = generateLunarBook(LK_DESERT, 5, 4, 2, 2, 1, makeRamp(100, 8, 14), false, false, rng, usedLunar, "1008 Moon Dust");
-  auto l1009 = generateLunarBook(LK_MINES,  5, 4, 3, 3, 0, makeRamp(100, 8, 14), false, false, rng, usedLunar, "1009 Meteor Quarry");
-  auto l1010 = generateLunarBook(LK_FOREST, 5, 4, 3, 3, 0, makeRamp(100, 8, 14), false, false, rng, usedLunar, "1010 Tethered Orbit");
-  auto l1011 = generateLunarBook(LK_SWAMP,  5, 4, 3, 3, 0, makeRamp(100, 8, 14), false, false, rng, usedLunar, "1011 Crater Pools");
+  auto l1001 = generateLunarBook(LK_PLAIN,  4, 3, 3, 1, 0, makeRamp(100, 5, 9), false, true,  rng, usedLunar, "1001 4x4 1-Color");
+  auto l1002 = generateLunarBook(LK_PLAIN,  4, 3, 3, 3, 0, makeRamp(100, 5, 10), false, true,  rng, usedLunar, "1002 4x4 3-Colors");
+  auto l1003 = generateLunarBook(LK_PLAIN,  5, 4, 2, 2, 0, makeRamp(100, 6, 10), false, true,  rng, usedLunar, "1003 5x5 2-Dots");
+  auto l1004 = generateLunarBook(LK_PLAIN,  5, 5, 3, 3, 0, makeRamp(100, 6, 11), false, true,  rng, usedLunar, "1004 5x5 3-Colors");
+  auto l1005 = generateLunarBook(LK_PLAIN,  6, 7, 2, 2, 0, makeRamp(100, 7, 11), false, true,  rng, usedLunar, "1005 6x6 2-Dots");
+  auto l1006 = generateLunarBook(LK_TIDE,   5, 4, 3, 3, 0, makeRamp(100, 6, 10), false, false, rng, usedLunar, "1006 Lunar Tides");
+  auto l1007 = generateLunarBook(LK_TEMPLE, 5, 3, 3, 3, 0, makeRamp(100, 6, 10), false, false, rng, usedLunar, "1007 Crater Ruins");
+  auto l1008 = generateLunarBook(LK_DESERT, 5, 4, 2, 2, 1, makeRamp(100, 6, 10), false, false, rng, usedLunar, "1008 Moon Dust");
+  auto l1009 = generateLunarBook(LK_MINES,  5, 4, 3, 3, 0, makeRamp(100, 6, 10), false, false, rng, usedLunar, "1009 Meteor Quarry");
+  auto l1010 = generateLunarBook(LK_FOREST, 5, 4, 3, 3, 0, makeRamp(100, 6, 10), false, false, rng, usedLunar, "1010 Tethered Orbit");
+  auto l1011 = generateLunarBook(LK_SWAMP,  5, 4, 3, 3, 0, makeRamp(100, 6, 10), false, false, rng, usedLunar, "1011 Crater Pools");
 
   ofstream lunarOut("src/data/lunar_books.json");
   lunarOut << "{\"books\": [\n";
@@ -1098,7 +1098,7 @@ int main() {
   writeBookJson(lunarOut, 1003, "lunar", "lunar", {},           "lunar-5x5-2d",      "5×5 · 2 Dots",       "2 colors · odd-grid parity alignment",      5, 2, l1003, true);
   writeBookJson(lunarOut, 1004, "lunar", "lunar", {},           "lunar-5x5-3c",      "5×5 · 3 Colors",     "3 colors · deep parity coordination",       5, 3, l1004, true);
   writeBookJson(lunarOut, 1005, "lunar", "lunar", {},           "lunar-6x6-2d",      "6×6 · 2 Dots",       "2 colors · wide lunar leaps",               6, 2, l1005, true);
-  writeBookJson(lunarOut, 1006, "lunar", "lunar", {"tidepool"}, "lunar-tides",       "5×5 · Lunar Tides",  "3 colors · 2-space leap + 1-cell drift",    5, 3, l1006, true);
+  writeBookJson(lunarOut, 1006, "lunar", "lunar", {"tidepool"}, "lunar-tides",       "5×5 · Lunar Tides",  "3 colors · 2-space leap + currents",        5, 3, l1006, true);
   writeBookJson(lunarOut, 1007, "lunar", "lunar", {"temple"},   "crater-ruins",      "5×5 · Crater Ruins", "3 colors · leap & shatter",                 5, 3, l1007, true);
   writeBookJson(lunarOut, 1008, "lunar", "lunar", {"desert"},   "moon-dust",         "5×5 · Moon Dust",    "2 colored + 1 neutral ○",                   5, 2, l1008, true);
   writeBookJson(lunarOut, 1009, "lunar", "lunar", {"mines"},    "meteor-quarry",     "5×5 · Meteor Quarry","3 colors · leap & shove",                   5, 3, l1009, true);
@@ -1111,13 +1111,13 @@ int main() {
   // Intro: 10 1-color starters (opt 4..5) + 15 2-color starters (opt 5..7) -> wait: book.colors must match book.levels[0].goals unique colors!
   // Let's keep Intro cleanly 2-color (or 1-color) consistently so book.colors matches every level! 2 colors on 4x4 with E=1..2 is super clear!
   auto h910  = generateHiveBook("classic", 1, 4, 2, 2, 1, 2, makeRamp(25, 4, 7),   true,  false, false, rng, usedHive, "910 Intro");
-  auto h1101 = generateHiveBook("classic", 1, 4, 2, 2, 1, 1, makeRamp(100, 6, 12), false, false, false, rng, usedHive, "1101 4x4 Single Gap");
-  auto h1102 = generateHiveBook("classic", 1, 4, 0, 2, 2, 2, makeRamp(100, 6, 12), false, false, true,  rng, usedHive, "1102 4x4 Open Swarm");
-  auto h1103 = generateHiveBook("classic", 1, 4, 2, 2, 2, 3, makeRamp(100, 7, 13), false, false, true,  rng, usedHive, "1103 4x4 Twin Gaps");
-  auto h1104 = generateHiveBook("classic", 1, 5, 4, 2, 2, 2, makeRamp(100, 8, 14), false, false, true,  rng, usedHive, "1104 5x5 Crowded");
-  auto h1105 = generateHiveBook("ice",     4, 4, 2, 2, 2, 3, makeRamp(100, 7, 13), false, true,  false, rng, usedHive, "1105 4x4 Frozen Hive");
-  auto h1106 = generateHiveBook("ice",     5, 5, 4, 2, 2, 3, makeRamp(100, 8, 14), false, true,  false, rng, usedHive, "1106 5x5 Glacier Swarm");
-  auto h1107 = generateHiveBook("lunar",   2, 4, 2, 2, 3, 3, makeRamp(100, 7, 13), false, true,  true,  rng, usedHive, "1107 4x4 Lunar Hive");
+  auto h1101 = generateHiveBook("classic", 1, 4, 2, 2, 1, 1, makeRamp(100, 5, 9),  false, false, false, rng, usedHive, "1101 4x4 Single Gap");
+  auto h1102 = generateHiveBook("classic", 1, 4, 0, 2, 2, 2, makeRamp(100, 5, 9),  false, false, true,  rng, usedHive, "1102 4x4 Open Swarm");
+  auto h1103 = generateHiveBook("classic", 1, 4, 2, 2, 2, 3, makeRamp(100, 6, 10), false, false, true,  rng, usedHive, "1103 4x4 Twin Gaps");
+  auto h1104 = generateHiveBook("classic", 1, 5, 4, 2, 2, 2, makeRamp(100, 6, 11), false, false, true,  rng, usedHive, "1104 5x5 Crowded");
+  auto h1105 = generateHiveBook("ice",     4, 4, 2, 2, 2, 3, makeRamp(100, 6, 10), false, true,  false, rng, usedHive, "1105 4x4 Frozen Hive");
+  auto h1106 = generateHiveBook("ice",     5, 5, 4, 2, 2, 3, makeRamp(100, 6, 11), false, true,  false, rng, usedHive, "1106 5x5 Glacier Swarm");
+  auto h1107 = generateHiveBook("lunar",   2, 4, 2, 2, 3, 3, makeRamp(100, 6, 10), false, true,  true,  rng, usedHive, "1107 4x4 Lunar Hive");
 
   ofstream hiveOut("src/data/hive_books.json");
   hiveOut << "{\"books\": [\n";

@@ -850,11 +850,11 @@ int main(int argc, char** argv) {
 
     vector<BookSpec> specs = {
         {907,  "Intro",          MODE_CLASSIC, 4, 2, false, 2, 4, 2, 3, 3,  7,  25, 1, 25000, true,  20260907ULL},
-        {701,  "4x4 Currents",   MODE_CLASSIC, 4, 3, false, 1, 3, 2, 3, 7, 11, 100, 2, 40000, false, 20260701ULL},
-        {702,  "5x5 Currents",   MODE_CLASSIC, 5, 4, false, 2, 5, 3, 4, 8, 13, 100, 2, 60000, false, 20260702ULL},
-        {703,  "5x5 Riptide",    MODE_ICE,     5, 4, false, 2, 5, 3, 4, 8, 12, 100, 2, 70000, false, 20260703ULL},
-        {804,  "River Quarry",   MODE_CLASSIC, 5, 3, true,  2, 4, 2, 3, 6, 13, 100, 2, 80000, false, 20260804ULL},
-        {1006, "Lunar Tides",    MODE_LUNAR,   5, 3, false, 3, 4, 3, 5, 7, 13, 100, 2, 60000, false, 20261006ULL},
+        {701,  "4x4 Currents",   MODE_CLASSIC, 4, 3, false, 1, 3, 2, 3, 5,  9, 100, 3, 40000, false, 20260701ULL},
+        {702,  "5x5 Currents",   MODE_CLASSIC, 5, 4, false, 2, 5, 3, 4, 6, 10, 100, 3, 60000, false, 20260702ULL},
+        {703,  "5x5 Riptide",    MODE_ICE,     5, 4, false, 2, 5, 3, 4, 6, 10, 100, 3, 70000, false, 20260703ULL},
+        {804,  "River Quarry",   MODE_CLASSIC, 5, 3, true,  2, 4, 2, 3, 6, 10, 100, 3, 80000, false, 20260804ULL},
+        {1006, "Lunar Tides",    MODE_LUNAR,   5, 3, false, 3, 4, 3, 5, 6, 10, 100, 3, 60000, false, 20261006ULL},
     };
 
     unordered_set<string> globalSigs;
