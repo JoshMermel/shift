@@ -9,7 +9,7 @@ import {
   getLevelInBook,
 } from './data/biomes';
 import { sound } from './engine/audio';
-import { computeOptimalHint, createInitialPawns, isSolved, stepLevel } from './engine/game';
+import { computeOptimalHintDetailed, createInitialPawns, isSolved, stepLevel } from './engine/game';
 import { customBiomesForParams, generateCustomLevel, normalizeCustomParams } from './engine/generator';
 import type { GeneratorRequest, GeneratorResponse } from './engine/generator.worker';
 import { haptics } from './engine/haptics';
@@ -782,23 +782,24 @@ class ShiftApp {
     const ctx = this.activePlayContext();
     if (!ctx) return;
     this.hintBusy = true;
-    let dir: Direction | null = null;
     if (this.historyIndex === 0 && ctx.level.solution.length > 0) {
-      dir = ctx.level.solution[0] as Direction;
-    } else {
-      dir = computeOptimalHint(
-        ctx.level,
-        this.currentPawns(),
-        ctx.mode,
-        80000,
-        this.currentCracked(),
-        this.currentPads(),
-        this.currentBoulders()
-      );
+      this.hintBusy = false;
+      this.boardView?.showHint(ctx.level.solution[0] as Direction);
+      return;
     }
+    const res = computeOptimalHintDetailed(
+      ctx.level,
+      this.currentPawns(),
+      ctx.mode,
+      140000,
+      this.currentCracked(),
+      this.currentPads(),
+      this.currentBoulders()
+    );
     this.hintBusy = false;
-    if (dir) this.boardView?.showHint(dir);
-    else if (this.historyIndex > 0) this.boardView?.showUndoHint();
+    if (res.status === 'move') this.boardView?.showHint(res.dir);
+    else if (res.status === 'unsolvable' && this.historyIndex > 0) this.boardView?.showUndoHint();
+    else if (res.status === 'unknown') this.boardView?.showUnknownHint();
   }
 
   private nextLevel(): void {

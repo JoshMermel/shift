@@ -318,11 +318,14 @@ static vector<MinesLevel> generateMinesBook(
             }
         }
 
+        int completedDepth = (qh < q.size()) ? dist[q[qh]] : maxOpt;
+
         // Group by pawn configuration across ALL depths (minimum distance regardless of final boulder cell)
         unordered_map<uint32_t, int> minDistForPawns;
         unordered_map<uint32_t, uint32_t> bestStateForPawns;
         unordered_map<uint32_t, int> totalPathsForPawns;
         for (const auto& [st, d] : dist) {
+            if (d > completedDepth) continue;
             uint32_t pk = st & pawnMask;
             auto it = minDistForPawns.find(pk);
             if (it == minDistForPawns.end() || d < it->second) {
@@ -338,8 +341,9 @@ static vector<MinesLevel> generateMinesBook(
         MinesLevel bestCand;
         bool found = false;
         vector<pair<uint32_t, int>> cands;
+        int effMaxOpt = min(maxOpt, completedDepth);
         for (const auto& [pk, d] : minDistForPawns) {
-            if (d >= minOpt && d <= maxOpt) cands.emplace_back(pk, d);
+            if (d >= minOpt && d <= effMaxOpt) cands.emplace_back(pk, d);
         }
         shuffle(cands.begin(), cands.end(), rng);
         int checked = 0;
@@ -665,10 +669,13 @@ static vector<FactoryLevel> generateFactoryBook(
             }
         }
 
+        int completedDepth = (qh < q.size()) ? dist[q[qh]] : maxOpt;
+
         unordered_map<uint32_t, int> minDistForPawns;
         unordered_map<uint32_t, uint32_t> bestStateForPawns;
         unordered_map<uint32_t, int> totalPathsForPawns;
         for (const auto& [st, d] : dist) {
+            if (d > completedDepth) continue;
             uint32_t pk = st & pawnMask;
             auto it = minDistForPawns.find(pk);
             if (it == minDistForPawns.end() || d < it->second) {
@@ -684,8 +691,9 @@ static vector<FactoryLevel> generateFactoryBook(
         FactoryLevel bestCand;
         bool found = false;
         vector<pair<uint32_t, int>> cands;
+        int effMaxOpt = min(maxOpt, completedDepth);
         for (const auto& [pk, d] : minDistForPawns) {
-            if (d >= minOpt && d <= maxOpt) cands.emplace_back(pk, d);
+            if (d >= minOpt && d <= effMaxOpt) cands.emplace_back(pk, d);
         }
         shuffle(cands.begin(), cands.end(), rng);
         int checked = 0;

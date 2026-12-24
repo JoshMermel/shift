@@ -7,7 +7,7 @@ import rawMines from '../data/mines_books.json';
 import rawSwamp from '../data/swamp_books.json';
 import rawTemple from '../data/temple_books.json';
 import rawTidePool from '../data/tidepool_books.json';
-import { computeOptimalHint, createInitialPawns, isSolved, stepLevel } from './game';
+import { computeOptimalHint, computeOptimalHintDetailed, createInitialPawns, isSolved, stepLevel } from './game';
 import { generateCustomLevel, normalizeCustomParams } from './generator';
 import { evaluateTier, getThresholds, nextTierPrompt } from './scoring';
 import type { BookData, CampaignData, CustomGenParams, Direction } from './types';
@@ -59,7 +59,7 @@ describe('SHIFT 8-biome campaign integrity (44 books · 3,800 levels)', () => {
     expect(total).toBe(3800);
   });
 
-  it('every single level across all 44 books has an independently verified minimal `opt`', () => {
+  it('live optimal hint solver matches stored `opt` across all 44 books', () => {
     for (const book of allBooks) {
       for (const lv of book.levels) {
         let pawns = createInitialPawns(lv);
@@ -259,8 +259,8 @@ describe('SHIFT 8-biome campaign integrity (44 books · 3,800 levels)', () => {
   });
 });
 
-describe('Desert & Neutral Dot double-ablation quality gate (5 books · 425 levels)', () => {
-  it('every Neutral Dot level fails both removal and static-wall freeze ablations', () => {
+describe('Desert & Neutral Dot double-ablation quality gate (6 books · 525 levels)', () => {
+  it('every Neutral Dot level (including Dusty Ruins 402) fails both removal and static-wall freeze ablations', () => {
     const checkRoving = (book: BookData) => {
       for (const lv of book.levels) {
         const coloredOnly = lv.pawns.filter(([c]) => c >= 0);
@@ -269,30 +269,39 @@ describe('Desert & Neutral Dot double-ablation quality gate (5 books · 425 leve
 
         const solvableWithinOpt = (walls: number[]): boolean => {
           const testLv = { ...lv, walls, pawns: coloredOnly };
-          const start = createInitialPawns(testLv);
-          if (isSolved(testLv, start)) return true;
-          const pack = (ps: typeof start) => {
+          const startPawns = createInitialPawns(testLv);
+          if (isSolved(testLv, startPawns)) return true;
+          const allCracked = testLv.cracked ?? [];
+          const pack = (ps: typeof startPawns, intactCracked: number[]) => {
             let key = 0;
-            for (let i = 0; i < ps.length; i++) {
-              key |= ps[i].pos << (i * 6);
+            for (let i = 0; i < ps.length; i++) key |= ps[i].pos << (i * 6);
+            if (allCracked.length > 0) {
+              let cmask = 0;
+              for (let j = 0; j < allCracked.length; j++) {
+                if (intactCracked.includes(allCracked[j])) cmask |= 1 << j;
+              }
+              key |= cmask << (ps.length * 6);
             }
             return key;
           };
-          const dist = new Map<number, number>([[pack(start), 0]]);
-          const q: (typeof start)[] = [start];
+          const startCracked = allCracked.slice();
+          const startKey = pack(startPawns, startCracked);
+          const dist = new Map<number, number>([[startKey, 0]]);
+          const q: { pawns: typeof startPawns; cracked: number[] }[] = [{ pawns: startPawns, cracked: startCracked }];
           let qh = 0;
           while (qh < q.length) {
             const cur = q[qh++];
-            const d = dist.get(pack(cur))!;
+            const d = dist.get(pack(cur.pawns, cur.cracked))!;
             if (d >= lv.opt) continue;
             for (const dir of ['U', 'D', 'L', 'R'] as Direction[]) {
-              const out = stepLevel(testLv, cur, dir, book.mode);
+              const out = stepLevel(testLv, cur.pawns, dir, book.mode, cur.cracked);
               if (!out.changed) continue;
               if (out.solved) return true;
-              const k = pack(out.nextPawns);
+              const nextCracked = out.nextCracked ?? cur.cracked;
+              const k = pack(out.nextPawns, nextCracked);
               if (!dist.has(k)) {
                 dist.set(k, d + 1);
-                q.push(out.nextPawns);
+                q.push({ pawns: out.nextPawns, cracked: nextCracked });
               }
             }
           }
@@ -300,16 +309,185 @@ describe('Desert & Neutral Dot double-ablation quality gate (5 books · 425 leve
         };
 
         // 1. Removing neutral dot must not allow solving in <= opt moves
-        expect(solvableWithinOpt(lv.walls)).toBe(false);
+        expect(solvableWithinOpt(lv.walls), `book ${book.id} lv ${lv.id} removal`).toBe(false);
         // 2. Freezing neutral dot as a static wall must not allow solving in <= opt moves
-        expect(solvableWithinOpt([...lv.walls, ...neutralPos])).toBe(false);
+        expect(solvableWithinOpt([...lv.walls, ...neutralPos]), `book ${book.id} lv ${lv.id} freeze`).toBe(false);
       }
     };
 
-    for (const id of [905, 9, 401, 107, 501]) {
+    for (const id of [905, 9, 401, 107, 501, 402]) {
       const book = allBooks.find((b) => b.id === id)!;
       expect(book).toBeDefined();
       checkRoving(book);
+    }
+  });
+});
+
+describe('Engine invariants, tri-state hints & stepLevel-only BFS differential verification', () => {
+  const stepLevelBfsDistance = (
+    lv: BookData['levels'][number],
+    startPawns: ReturnType<typeof createInitialPawns>,
+    mode: BookData['mode'],
+    startCracked?: number[],
+    startPads?: number[],
+    startBoulders?: number[],
+    maxStates = 60000
+  ): number => {
+    if (isSolved(lv, startPawns)) return 0;
+    const stateKey = (
+      ps: typeof startPawns,
+      cr: number[],
+      pd: number[],
+      bl: number[]
+    ) => `${ps.map((p) => p.pos).join(',')}|${cr.join(',')}|${pd.join(',')}|${bl.join(',')}`;
+
+    const cr0 = startCracked ? startCracked.slice() : lv.cracked ? lv.cracked.slice() : [];
+    const pd0 = startPads ? startPads.slice() : lv.pads ? lv.pads.slice() : [];
+    const bl0 = startBoulders ? startBoulders.slice() : lv.boulders ? lv.boulders.slice() : [];
+    const k0 = stateKey(startPawns, cr0, pd0, bl0);
+    const seen = new Set<string>([k0]);
+    const q: { pawns: typeof startPawns; cr: number[]; pd: number[]; bl: number[]; d: number }[] = [
+      { pawns: startPawns, cr: cr0, pd: pd0, bl: bl0, d: 0 },
+    ];
+    let qh = 0;
+    while (qh < q.length && seen.size < maxStates) {
+      const u = q[qh++];
+      for (const dir of ['U', 'D', 'L', 'R'] as Direction[]) {
+        const out = stepLevel(lv, u.pawns, dir, mode, u.cr, u.pd, u.bl);
+        if (!out.changed) continue;
+        if (out.solved) return u.d + 1;
+        const ncr = out.nextCracked ?? u.cr;
+        const npd = out.nextPads ?? u.pd;
+        const nbl = out.nextBoulders ?? u.bl;
+        const k = stateKey(out.nextPawns, ncr, npd, nbl);
+        if (!seen.has(k)) {
+          seen.add(k);
+          q.push({ pawns: out.nextPawns, cr: ncr, pd: npd, bl: nbl, d: u.d + 1 });
+        }
+      }
+    }
+    return qh < q.length ? -2 : -1;
+  };
+
+  it('guards against >1 boulder in hint solver and unsupported gimmick combos in stepLevel', () => {
+    const twoBoulderLv = {
+      id: 1,
+      size: 4,
+      opt: 2,
+      solution: 'RR',
+      walls: [],
+      boulders: [5, 10],
+      pawns: [[0, 4]] as [number, number][],
+      goals: [[0, 6]] as [number, number][],
+    };
+    const res = computeOptimalHintDetailed(twoBoulderLv, createInitialPawns(twoBoulderLv), 'classic');
+    expect(res).toEqual({ status: 'unknown' });
+    expect(computeOptimalHint(twoBoulderLv, createInitialPawns(twoBoulderLv), 'classic')).toBeNull();
+
+    const illegalCombo = {
+      id: 1,
+      size: 4,
+      opt: 1,
+      solution: 'R',
+      walls: [],
+      pads: [5],
+      currents: [[6, 'R']] as [number, Direction][],
+      pawns: [[0, 0]] as [number, number][],
+      goals: [[0, 1]] as [number, number][],
+    };
+    expect(() => stepLevel(illegalCombo, createInitialPawns(illegalCombo), 'R', 'classic')).toThrow(
+      /Unsupported gimmick combination/
+    );
+  });
+
+  it('distinguishes true dead-ends (unsolvable) from search-cap hits (unknown)', () => {
+    // True dead-end: dot trapped on cell 0 with permanent wall/sunk water sealing off goal at cell 15
+    const deadEndLv = {
+      id: 1,
+      size: 4,
+      opt: 1,
+      solution: 'R',
+      walls: [1, 4],
+      pads: [5],
+      pawns: [[0, 0]] as [number, number][],
+      goals: [[0, 15]] as [number, number][],
+    };
+    expect(computeOptimalHintDetailed(deadEndLv, createInitialPawns(deadEndLv), 'classic', 5000, [], [])).toEqual({
+      status: 'unsolvable',
+    });
+
+    // Solvable level with tiny maxNodes=3 cap must return 'unknown', never 'unsolvable'
+    const book804 = minesCampaign.books.find((b) => b.id === 804)!;
+    const lv = book804.levels[50];
+    expect(computeOptimalHintDetailed(lv, createInitialPawns(lv), book804.mode, 3)).toEqual({
+      status: 'unknown',
+    });
+  });
+
+  it('hint solver agrees with independent stepLevel-only BFS across all 8 gimmick families & custom generator', () => {
+    const sampleBookIds = [3, 105, 201, 301, 304, 601, 603, 701, 703, 801, 803, 804, 402];
+    for (const id of sampleBookIds) {
+      const book = allBooks.find((b) => b.id === id)!;
+      const lv = book.levels[5];
+      let pawns = createInitialPawns(lv);
+      let cr = lv.cracked ? lv.cracked.slice() : [];
+      let pd = lv.pads ? lv.pads.slice() : [];
+      let bl = lv.boulders ? lv.boulders.slice() : [];
+      // Take 2 deterministic off-path / mid-path moves
+      for (const dir of ['U', 'R'] as Direction[]) {
+        const out = stepLevel(lv, pawns, dir, book.mode, cr, pd, bl);
+        if (out.changed && !out.solved) {
+          pawns = out.nextPawns;
+          cr = out.nextCracked ?? cr;
+          pd = out.nextPads ?? pd;
+          bl = out.nextBoulders ?? bl;
+        }
+      }
+      const trueDist = stepLevelBfsDistance(lv, pawns, book.mode, cr, pd, bl);
+      if (trueDist === -2) {
+        // Independent BFS hit its cap; solver must either find a move or honestly report unknown/unsolvable
+        const r = computeOptimalHintDetailed(lv, pawns, book.mode, 120000, cr, pd, bl);
+        expect(['move', 'unknown', 'unsolvable']).toContain(r.status);
+      } else if (trueDist === -1) {
+        expect(computeOptimalHintDetailed(lv, pawns, book.mode, 120000, cr, pd, bl).status).toBe('unsolvable');
+      } else {
+        let hp = pawns;
+        let hcr = cr;
+        let hpd = pd;
+        let hbl = bl;
+        let steps = 0;
+        while (!isSolved(lv, hp) && steps < trueDist + 2) {
+          const r = computeOptimalHintDetailed(lv, hp, book.mode, 120000, hcr, hpd, hbl);
+          expect(r.status, `book ${id} step ${steps}`).toBe('move');
+          if (r.status !== 'move') break;
+          const out = stepLevel(lv, hp, r.dir, book.mode, hcr, hpd, hbl);
+          hp = out.nextPawns;
+          hcr = out.nextCracked ?? hcr;
+          hpd = out.nextPads ?? hpd;
+          hbl = out.nextBoulders ?? hbl;
+          steps++;
+        }
+        expect(steps, `book ${id} hint length vs stepLevel-BFS`).toBe(trueDist);
+      }
+    }
+
+    // Verify custom-generator minimality independently via stepLevel-only BFS across all gimmick combos
+    const customRecipes: CustomGenParams[] = [
+      { mode: 'classic', size: 4, numPawns: 3, numColors: 3, numNeutral: 0, lengthPreset: 'short', exactLength: 5 },
+      { mode: 'ice', size: 4, numPawns: 3, numColors: 3, numNeutral: 0, lengthPreset: 'short', exactLength: 5 },
+      { mode: 'classic', size: 4, numPawns: 3, numColors: 3, numNeutral: 0, lengthPreset: 'short', exactLength: 5, vines: true },
+      { mode: 'classic', size: 4, numPawns: 2, numColors: 2, numNeutral: 0, lengthPreset: 'short', exactLength: 5, cracked: true },
+      { mode: 'classic', size: 4, numPawns: 3, numColors: 3, numNeutral: 0, lengthPreset: 'short', exactLength: 5, vines: true, cracked: true },
+      { mode: 'classic', size: 4, numPawns: 2, numColors: 2, numNeutral: 0, lengthPreset: 'short', exactLength: 5, pads: true },
+      { mode: 'classic', size: 4, numPawns: 2, numColors: 2, numNeutral: 0, lengthPreset: 'short', exactLength: 5, currents: true },
+      { mode: 'classic', size: 4, numPawns: 2, numColors: 2, numNeutral: 0, lengthPreset: 'short', exactLength: 5, boulder: true },
+      { mode: 'classic', size: 4, numPawns: 2, numColors: 2, numNeutral: 0, lengthPreset: 'short', exactLength: 5, boulder: true, currents: true },
+      { mode: 'ice', size: 4, numPawns: 2, numColors: 2, numNeutral: 1, lengthPreset: 'short', exactLength: 5, cracked: true },
+    ];
+    for (let i = 0; i < customRecipes.length; i++) {
+      const res = generateCustomLevel(customRecipes[i], { seed: 9900 + i, timeBudgetMs: 600 });
+      const trueOpt = stepLevelBfsDistance(res.level, createInitialPawns(res.level), res.mode);
+      expect(trueOpt, `custom recipe #${i} true stepLevel-BFS opt`).toBe(res.level.opt);
     }
   });
 });

@@ -441,6 +441,23 @@ export class BoardView {
     }, 1100);
   }
 
+  showUnknownHint(): void {
+    this.clearHint();
+    this.hintOverlay.innerHTML = `
+      <div class="hint-badge" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="34" height="34">
+          <path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
+          <circle cx="12" cy="17.8" r="1.4" fill="currentColor" />
+        </svg>
+      </div>
+    `;
+    this.hintOverlay.classList.add('visible');
+    this.hintTimer = window.setTimeout(() => {
+      this.hintOverlay.classList.remove('visible');
+      this.hintTimer = null;
+    }, 1100);
+  }
+
   clearHint(): void {
     if (this.hintTimer !== null) {
       window.clearTimeout(this.hintTimer);

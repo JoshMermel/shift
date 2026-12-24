@@ -7,6 +7,12 @@ const DIR_DELTA: Record<Direction, [number, number]> = {
   R: [0, 1],
 };
 
+export type HintResult =
+  | { status: 'move'; dir: Direction }
+  | { status: 'solved' }
+  | { status: 'unsolvable' }
+  | { status: 'unknown' };
+
 export const ALL_DIRECTIONS: Direction[] = ['U', 'D', 'L', 'R'];
 
 export function createInitialPawns(level: LevelData): PawnState[] {
@@ -186,7 +192,20 @@ export function stepLevel(
   intactPads?: number[],
   boulders?: number[]
 ): StepOutcome {
-  if (level.links && level.links.length > 0) {
+  const hasLinks = Boolean(level.links && level.links.length > 0);
+  const hasCracked = Boolean(level.cracked && level.cracked.length > 0);
+  const hasPads = Boolean(level.pads && level.pads.length > 0);
+  const hasCurrents = Boolean(level.currents && level.currents.length > 0);
+  const hasBoulders = Boolean(level.boulders && level.boulders.length > 0);
+  if (
+    (hasLinks && (hasPads || hasCurrents || hasBoulders)) ||
+    (hasCurrents && (hasPads || hasCracked)) ||
+    (hasPads && (hasCracked || hasBoulders)) ||
+    (hasCracked && hasBoulders)
+  ) {
+    throw new Error('Unsupported gimmick combination in stepLevel');
+  }
+  if (hasLinks) {
     return stepLevelLinked(level, pawns, dir, mode, intactCracked);
   }
   const size = level.size;
@@ -196,7 +215,6 @@ export function stepLevel(
   const crackedSet = activeCracked.length > 0 ? new Set(activeCracked) : null;
   const brokenSet = crackedSet ? new Set<number>() : null;
 
-  const hasPads = Boolean(level.pads && level.pads.length > 0);
   const activePads = hasPads ? (intactPads ?? level.pads ?? []) : [];
   const intactPadSet = hasPads ? new Set(activePads) : null;
   if (hasPads && level.pads) {
@@ -206,7 +224,6 @@ export function stepLevel(
   }
   const touchedPadSet = hasPads ? new Set<number>() : null;
 
-  const hasBoulders = Boolean(level.boulders && level.boulders.length > 0);
   const curBoulders = hasBoulders ? (boulders ?? level.boulders ?? []).slice() : [];
   const boulderMoved = hasBoulders ? new Array<boolean>(curBoulders.length).fill(false) : [];
 
@@ -626,7 +643,7 @@ export function sortOrderInPlace(order: number[], arr: number[], size: number, d
 /**
  * Exact BFS solver for Ice mode (supports up to 7x7 = 49 cells & <=5 pawns via 6-bit packing).
  */
-function computeIceHint(level: LevelData, currentPawns: PawnState[], maxNodes: number): Direction | null {
+function computeIceHint(level: LevelData, currentPawns: PawnState[], maxNodes: number): HintResult {
   const bits = level.size <= 5 ? 5 : 6;
   const ctx = prepareSolverContext(level, currentPawns, bits);
   const { size, nCells, nPawns, nColored, coloredMask, walls, startArr, goalArr, pack, unpack } = ctx;
@@ -663,7 +680,7 @@ function computeIceHint(level: LevelData, currentPawns: PawnState[], maxNodes: n
   const startKey = pack(startArr);
   let goalKey = 0;
   for (let i = 0; i < nColored; i++) goalKey |= goalArr[i] << (bits * i);
-  if ((startKey & coloredMask) === goalKey) return null;
+  if ((startKey & coloredMask) === goalKey) return { status: 'solved' };
 
   const firstDir = new Map<number, Direction>();
   const visited = new Set<number>([startKey]);
@@ -678,13 +695,13 @@ function computeIceHint(level: LevelData, currentPawns: PawnState[], maxNodes: n
       const v = stepIcePacked(uArr, dir);
       if (v === u || visited.has(v)) continue;
       const fd = parentFirst ?? dir;
-      if ((v & coloredMask) === goalKey) return fd;
+      if ((v & coloredMask) === goalKey) return { status: 'move', dir: fd };
       visited.add(v);
       firstDir.set(v, fd);
       queue.push(v);
     }
   }
-  return null;
+  return qh < queue.length ? { status: 'unknown' } : { status: 'unsolvable' };
 }
 
 /**
@@ -697,7 +714,7 @@ function computeLinkedHint(
   mode: GameMode,
   maxNodes: number,
   intactCracked?: number[]
-): Direction | null {
+): HintResult {
   const size = level.size;
   const nCells = size * size;
   const nPawns = currentPawns.length;
@@ -847,7 +864,7 @@ function computeLinkedHint(
 
   const startAnchors = units.map((u) => currentPawns[u[0]].pos);
   const startKey = packUnits(startAnchors, startCmask);
-  if (isSolvedAnchors(startAnchors)) return null;
+  if (isSolvedAnchors(startAnchors)) return { status: 'solved' };
 
   if (mode === 'ice') {
     const firstDir = new Map<number, Direction>();
@@ -863,13 +880,13 @@ function computeLinkedHint(
         if (v === u || visited.has(v)) continue;
         const fd = pFirst ?? dir;
         unpackUnits(v, vAnchors);
-        if (isSolvedAnchors(vAnchors)) return fd;
+        if (isSolvedAnchors(vAnchors)) return { status: 'move', dir: fd };
         visited.add(v);
         firstDir.set(v, fd);
         queue.push(v);
       }
     }
-    return null;
+    return qh < queue.length ? { status: 'unknown' } : { status: 'unsolvable' };
   }
 
   // Classic exact A* with admissible gridDist heuristic.
@@ -898,11 +915,12 @@ function computeLinkedHint(
   const gDist = new Map<number, number>();
   const firstDir = new Map<number, Direction>();
   const h0 = heuristic(startAnchors);
-  if (h0 > maxF) return null;
+  if (h0 > maxF) return h0 >= 99 ? { status: 'unsolvable' } : { status: 'unknown' };
   gDist.set(startKey, 0);
   buckets[h0].push(startKey);
 
   let expanded = 0;
+  let hitCap = false;
   for (let f = h0; f <= maxF; f++) {
     const bucket = buckets[f];
     for (let bi = 0; bi < bucket.length; bi++) {
@@ -910,8 +928,11 @@ function computeLinkedHint(
       const g = gDist.get(u)!;
       unpackUnits(u, uAnchors);
       if (g + heuristic(uAnchors) > f) continue;
-      if (isSolvedAnchors(uAnchors)) return firstDir.get(u) ?? null;
-      if (++expanded > maxNodes) return null;
+      if (isSolvedAnchors(uAnchors)) {
+        const dir = firstDir.get(u);
+        return dir ? { status: 'move', dir } : { status: 'solved' };
+      }
+      if (++expanded > maxNodes) return { status: 'unknown' };
       for (const dir of ALL_DIRECTIONS) {
         const v = stepAnchors(u, uAnchors, dir);
         if (v === u) continue;
@@ -919,17 +940,20 @@ function computeLinkedHint(
         const prev = gDist.get(v);
         if (prev === undefined || ng < prev) {
           unpackUnits(v, vAnchors);
-          const nf = ng + heuristic(vAnchors);
+          const hv = heuristic(vAnchors);
+          const nf = ng + hv;
           if (nf <= maxF) {
             gDist.set(v, ng);
             firstDir.set(v, g === 0 ? dir : firstDir.get(u)!);
             buckets[nf].push(v);
+          } else if (hv < 99) {
+            hitCap = true;
           }
         }
       }
     }
   }
-  return null;
+  return hitCap ? { status: 'unknown' } : { status: 'unsolvable' };
 }
 
 /**
@@ -984,7 +1008,7 @@ function computeCrackedHint(
   mode: GameMode,
   intactCracked: number[],
   maxNodes: number
-): Direction | null {
+): HintResult {
   const size = level.size;
   const nCells = size * size;
   const nPawns = currentPawns.length;
@@ -1013,7 +1037,7 @@ function computeCrackedHint(
   for (let i = 0; i < nPawns; i++) {
     startKey |= startArr[i] << (bits * i);
   }
-  if (isSolvedArr(startArr)) return null;
+  if (isSolvedArr(startArr)) return { status: 'solved' };
 
   const occ = new Uint8Array(nCells);
   const order = new Array<number>(nPawns);
@@ -1087,13 +1111,13 @@ function computeCrackedHint(
         if (v === u || visited.has(v)) continue;
         const fd = pFirst ?? dir;
         unpackPos(v, vArr);
-        if (isSolvedArr(vArr)) return fd;
+        if (isSolvedArr(vArr)) return { status: 'move', dir: fd };
         visited.add(v);
         firstDir.set(v, fd);
         queue.push(v);
       }
     }
-    return null;
+    return qh < queue.length ? { status: 'unknown' } : { status: 'unsolvable' };
   }
 
   const maxF = 48;
@@ -1102,10 +1126,11 @@ function computeCrackedHint(
   const firstDir = new Map<number, Direction>();
 
   const h0 = heuristic(startArr);
-  if (h0 > maxF) return null;
+  if (h0 > maxF) return h0 >= 99 ? { status: 'unsolvable' } : { status: 'unknown' };
   buckets[h0].push(startKey);
 
   let expanded = 0;
+  let hitCap = false;
   for (let f = h0; f <= maxF; f++) {
     const bucket = buckets[f];
     for (let bi = 0; bi < bucket.length; bi++) {
@@ -1113,8 +1138,11 @@ function computeCrackedHint(
       const g = gDist.get(u)!;
       unpackPos(u, uArr);
       if (g + heuristic(uArr) > f) continue;
-      if (isSolvedArr(uArr)) return firstDir.get(u) ?? null;
-      if (++expanded > maxNodes) return null;
+      if (isSolvedArr(uArr)) {
+        const dir = firstDir.get(u);
+        return dir ? { status: 'move', dir } : { status: 'solved' };
+      }
+      if (++expanded > maxNodes) return { status: 'unknown' };
       for (const dir of ALL_DIRECTIONS) {
         const v = stepPacked(u, uArr, dir);
         if (v === u) continue;
@@ -1122,17 +1150,20 @@ function computeCrackedHint(
         const prev = gDist.get(v);
         if (prev === undefined || ng < prev) {
           unpackPos(v, vArr);
-          const nf = ng + heuristic(vArr);
+          const hv = heuristic(vArr);
+          const nf = ng + hv;
           if (nf <= maxF) {
             gDist.set(v, ng);
             firstDir.set(v, g === 0 ? dir : firstDir.get(u)!);
             buckets[nf].push(v);
+          } else if (hv < 99) {
+            hitCap = true;
           }
         }
       }
     }
   }
-  return null;
+  return hitCap ? { status: 'unknown' } : { status: 'unsolvable' };
 }
 
 /**
@@ -1144,7 +1175,7 @@ function computePadsHint(
   mode: GameMode,
   intactPads: number[],
   maxNodes: number
-): Direction | null {
+): HintResult {
   const size = level.size;
   const nCells = size * size;
   const nPawns = currentPawns.length;
@@ -1173,7 +1204,7 @@ function computePadsHint(
   for (let i = 0; i < nPawns; i++) {
     startKey |= startArr[i] << (bits * i);
   }
-  if (isSolvedArr(startArr)) return null;
+  if (isSolvedArr(startArr)) return { status: 'solved' };
 
   const occ = new Uint8Array(nCells);
   const order = new Array<number>(nPawns);
@@ -1252,13 +1283,13 @@ function computePadsHint(
         if (v === u || visited.has(v)) continue;
         const fd = pFirst ?? dir;
         unpackPos(v, vArr);
-        if (isSolvedArr(vArr)) return fd;
+        if (isSolvedArr(vArr)) return { status: 'move', dir: fd };
         visited.add(v);
         firstDir.set(v, fd);
         queue.push(v);
       }
     }
-    return null;
+    return qh < queue.length ? { status: 'unknown' } : { status: 'unsolvable' };
   }
 
   const maxF = 48;
@@ -1267,10 +1298,11 @@ function computePadsHint(
   const firstDir = new Map<number, Direction>();
 
   const h0 = heuristic(startArr);
-  if (h0 > maxF) return null;
+  if (h0 > maxF) return h0 >= 99 ? { status: 'unsolvable' } : { status: 'unknown' };
   buckets[h0].push(startKey);
 
   let expanded = 0;
+  let hitCap = false;
   for (let f = h0; f <= maxF; f++) {
     const bucket = buckets[f];
     for (let bi = 0; bi < bucket.length; bi++) {
@@ -1278,8 +1310,11 @@ function computePadsHint(
       const g = gDist.get(u)!;
       unpackPos(u, uArr);
       if (g + heuristic(uArr) > f) continue;
-      if (isSolvedArr(uArr)) return firstDir.get(u) ?? null;
-      if (++expanded > maxNodes) return null;
+      if (isSolvedArr(uArr)) {
+        const dir = firstDir.get(u);
+        return dir ? { status: 'move', dir } : { status: 'solved' };
+      }
+      if (++expanded > maxNodes) return { status: 'unknown' };
       for (const dir of ALL_DIRECTIONS) {
         const v = stepPacked(u, uArr, dir);
         if (v === u) continue;
@@ -1287,17 +1322,20 @@ function computePadsHint(
         const prev = gDist.get(v);
         if (prev === undefined || ng < prev) {
           unpackPos(v, vArr);
-          const nf = ng + heuristic(vArr);
+          const hv = heuristic(vArr);
+          const nf = ng + hv;
           if (nf <= maxF) {
             gDist.set(v, ng);
             firstDir.set(v, g === 0 ? dir : firstDir.get(u)!);
             buckets[nf].push(v);
+          } else if (hv < 99) {
+            hitCap = true;
           }
         }
       }
     }
   }
-  return null;
+  return hitCap ? { status: 'unknown' } : { status: 'unsolvable' };
 }
 
 /**
@@ -1309,7 +1347,7 @@ function computeCurrentsHint(
   mode: GameMode,
   maxNodes: number,
   boulders?: number[]
-): Direction | null {
+): HintResult {
   const size = level.size;
   const nCells = size * size;
   const nPawns = currentPawns.length;
@@ -1337,7 +1375,7 @@ function computeCurrentsHint(
   for (let i = 0; i < nPawns; i++) {
     startKey |= startArr[i] << (bits * i);
   }
-  if (isSolvedArr(startArr)) return null;
+  if (isSolvedArr(startArr)) return { status: 'solved' };
 
   const occ = new Uint8Array(nCells);
   const statOcc = new Uint8Array(nCells);
@@ -1486,13 +1524,13 @@ function computeCurrentsHint(
       if (v === u || visited.has(v)) continue;
       const fd = pFirst ?? dir;
       unpackPos(v, vArr);
-      if (isSolvedArr(vArr)) return fd;
+      if (isSolvedArr(vArr)) return { status: 'move', dir: fd };
       visited.add(v);
       firstDir.set(v, fd);
       queue.push(v);
     }
   }
-  return null;
+  return qh < queue.length ? { status: 'unknown' } : { status: 'unsolvable' };
 }
 
 /**
@@ -1504,7 +1542,7 @@ function computeBouldersHint(
   mode: GameMode,
   curBoulders: number[],
   maxNodes: number
-): Direction | null {
+): HintResult {
   const size = level.size;
   const nCells = size * size;
   const nPawns = currentPawns.length;
@@ -1522,7 +1560,7 @@ function computeBouldersHint(
   for (let i = 0; i < nPawns; i++) {
     startKey |= startArr[i] << (bits * i);
   }
-  if (isSolvedArr(startArr)) return null;
+  if (isSolvedArr(startArr)) return { status: 'solved' };
 
   const occ = new Uint8Array(nCells);
   const order = new Array<number>(nPawns);
@@ -1616,13 +1654,13 @@ function computeBouldersHint(
         if (v === u || visited.has(v)) continue;
         const fd = pFirst ?? dir;
         unpackPos(v, vArr);
-        if (isSolvedArr(vArr)) return fd;
+        if (isSolvedArr(vArr)) return { status: 'move', dir: fd };
         visited.add(v);
         firstDir.set(v, fd);
         queue.push(v);
       }
     }
-    return null;
+    return qh < queue.length ? { status: 'unknown' } : { status: 'unsolvable' };
   }
 
   const maxF = 48;
@@ -1631,10 +1669,11 @@ function computeBouldersHint(
   const firstDir = new Map<number, Direction>();
 
   const h0 = heuristic(startArr);
-  if (h0 > maxF) return null;
+  if (h0 > maxF) return h0 >= 99 ? { status: 'unsolvable' } : { status: 'unknown' };
   buckets[h0].push(startKey);
 
   let expanded = 0;
+  let hitCap = false;
   for (let f = h0; f <= maxF; f++) {
     const bucket = buckets[f];
     for (let bi = 0; bi < bucket.length; bi++) {
@@ -1642,8 +1681,11 @@ function computeBouldersHint(
       const g = gDist.get(u)!;
       unpackPos(u, uArr);
       if (g + heuristic(uArr) > f) continue;
-      if (isSolvedArr(uArr)) return firstDir.get(u) ?? null;
-      if (++expanded > maxNodes) return null;
+      if (isSolvedArr(uArr)) {
+        const dir = firstDir.get(u);
+        return dir ? { status: 'move', dir } : { status: 'solved' };
+      }
+      if (++expanded > maxNodes) return { status: 'unknown' };
       for (const dir of ALL_DIRECTIONS) {
         const v = stepPacked(u, uArr, dir);
         if (v === u) continue;
@@ -1651,24 +1693,30 @@ function computeBouldersHint(
         const prev = gDist.get(v);
         if (prev === undefined || ng < prev) {
           unpackPos(v, vArr);
-          const nf = ng + heuristic(vArr);
+          const hv = heuristic(vArr);
+          const nf = ng + hv;
           if (nf <= maxF) {
             gDist.set(v, ng);
             firstDir.set(v, g === 0 ? dir : firstDir.get(u)!);
             buckets[nf].push(v);
+          } else if (hv < 99) {
+            hitCap = true;
           }
         }
       }
     }
   }
-  return null;
+  return hitCap ? { status: 'unknown' } : { status: 'unsolvable' };
 }
 
 /**
- * Fast exact solver from ANY live board state so the Hint button always gives
- * a genuinely optimal next move across all 8 biomes and crossovers.
+ * Fast exact solver from ANY live board state with explicit tri-state outcome:
+ * - 'move':       verified optimal next direction
+ * - 'solved':     board is already solved
+ * - 'unsolvable': state space exhausted with no winning path (true dead end)
+ * - 'unknown':    hit search cap or unsupported multi-boulder state
  */
-export function computeOptimalHint(
+export function computeOptimalHintDetailed(
   level: LevelData,
   currentPawns: PawnState[],
   mode: GameMode = 'classic',
@@ -1676,8 +1724,12 @@ export function computeOptimalHint(
   intactCracked?: number[],
   intactPads?: number[],
   boulders?: number[]
-): Direction | null {
-  if (isSolved(level, currentPawns)) return null;
+): HintResult {
+  if (isSolved(level, currentPawns)) return { status: 'solved' };
+  const activeBoulders = boulders ?? level.boulders;
+  if (activeBoulders && activeBoulders.length > 1) {
+    return { status: 'unknown' };
+  }
   if (level.links && level.links.length > 0) {
     return computeLinkedHint(level, currentPawns, mode, maxNodes, intactCracked);
   }
@@ -1768,7 +1820,7 @@ export function computeOptimalHint(
   const startKey = pack(startArr);
   let goalKey = 0;
   for (let i = 0; i < nColored; i++) goalKey |= goalArr[i] << (bits * i);
-  if ((startKey & coloredMask) === goalKey) return null;
+  if ((startKey & coloredMask) === goalKey) return { status: 'solved' };
 
   const maxF = 48;
   const buckets: number[][] = Array.from({ length: maxF + 1 }, () => []);
@@ -1776,11 +1828,12 @@ export function computeOptimalHint(
   const firstDir = new Map<number, Direction>();
 
   const h0 = heuristic(startArr);
-  if (h0 > maxF) return null;
+  if (h0 > maxF) return h0 >= 99 ? { status: 'unsolvable' } : { status: 'unknown' };
   gDist.set(startKey, 0);
   buckets[h0].push(startKey);
 
   let expanded = 0;
+  let hitCap = false;
   for (let f = h0; f <= maxF; f++) {
     const bucket = buckets[f];
     for (let bi = 0; bi < bucket.length; bi++) {
@@ -1789,9 +1842,10 @@ export function computeOptimalHint(
       unpack(u, uArr);
       if (g + heuristic(uArr) > f) continue;
       if ((u & coloredMask) === goalKey) {
-        return firstDir.get(u) ?? null;
+        const dir = firstDir.get(u);
+        return dir ? { status: 'move', dir } : { status: 'solved' };
       }
-      if (++expanded > maxNodes) return null;
+      if (++expanded > maxNodes) return { status: 'unknown' };
       for (const dir of ALL_DIRECTIONS) {
         const v = stepPacked(uArr, dir);
         if (v === u) continue;
@@ -1799,15 +1853,31 @@ export function computeOptimalHint(
         const prev = gDist.get(v);
         if (prev === undefined || ng < prev) {
           unpack(v, vArr);
-          const nf = ng + heuristic(vArr);
+          const hv = heuristic(vArr);
+          const nf = ng + hv;
           if (nf <= maxF) {
             gDist.set(v, ng);
             firstDir.set(v, g === 0 ? dir : firstDir.get(u)!);
             buckets[nf].push(v);
+          } else if (hv < 99) {
+            hitCap = true;
           }
         }
       }
     }
   }
-  return null;
+  return hitCap ? { status: 'unknown' } : { status: 'unsolvable' };
+}
+
+export function computeOptimalHint(
+  level: LevelData,
+  currentPawns: PawnState[],
+  mode: GameMode = 'classic',
+  maxNodes = 80000,
+  intactCracked?: number[],
+  intactPads?: number[],
+  boulders?: number[]
+): Direction | null {
+  const res = computeOptimalHintDetailed(level, currentPawns, mode, maxNodes, intactCracked, intactPads, boulders);
+  return res.status === 'move' ? res.dir : null;
 }
