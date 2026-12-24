@@ -98,6 +98,7 @@ class ShiftApp {
   private history: HistorySnapshot[] = [];
   private historyIndex = 0;
   private solvedThisRun = false;
+  private winOverlayOpen = false;
   private lastWinTier: RewardTier = 'none';
   private lastWinNewBest = false;
   private boardView: BoardView | null = null;
@@ -260,6 +261,7 @@ class ShiftApp {
         this.history = [this.initialSnapshot(saved.puzzle.level)];
         this.historyIndex = 0;
         this.solvedThisRun = false;
+        this.winOverlayOpen = false;
         this.lastWinTier = 'none';
         this.lastWinNewBest = false;
         this.render();
@@ -439,6 +441,7 @@ class ShiftApp {
     this.history = [this.initialSnapshot(level)];
     this.historyIndex = 0;
     this.solvedThisRun = false;
+    this.winOverlayOpen = false;
     this.lastWinTier = 'none';
     this.lastWinNewBest = false;
     if (historyMode !== 'none') this.syncUrl(historyMode);
@@ -459,6 +462,7 @@ class ShiftApp {
     this.history = [this.initialSnapshot(result.level)];
     this.historyIndex = 0;
     this.solvedThisRun = false;
+    this.winOverlayOpen = false;
     this.lastWinTier = 'none';
     this.lastWinNewBest = false;
     this.saveCustomSession();
@@ -708,8 +712,9 @@ class ShiftApp {
     const ctx = this.activePlayContext();
     this.clearWinTimer();
     this.clearDriftTimer();
-    if (this.solvedThisRun) {
+    if (this.solvedThisRun || this.winOverlayOpen) {
       this.solvedThisRun = false;
+      this.winOverlayOpen = false;
       this.hideWinOverlay();
     }
     this.historyIndex--;
@@ -723,7 +728,7 @@ class ShiftApp {
   }
 
   private redo(): void {
-    if (this.historyIndex >= this.history.length - 1 || this.solvedThisRun) return;
+    if (this.historyIndex >= this.history.length - 1 || this.winOverlayOpen) return;
     const ctx = this.activePlayContext();
     if (!ctx) return;
     this.clearDriftTimer();
@@ -761,6 +766,7 @@ class ShiftApp {
     this.history = [this.initialSnapshot(ctx.level)];
     this.historyIndex = 0;
     this.solvedThisRun = false;
+    this.winOverlayOpen = false;
     this.hideWinOverlay();
     sound.playUndo(ctx.biomes);
     this.boardView?.clearHint();
@@ -1010,7 +1016,7 @@ class ShiftApp {
       const navPart = this.active.kind === 'custom' ? '] new puzzle' : '[ ] prev/next level';
       kbdHint.textContent = `${kb.moveDesc} or swipe · ${navPart}`;
     }
-    if (this.solvedThisRun && this.winTimer === null) this.showWinOverlay();
+    if (this.winOverlayOpen && this.winTimer === null) this.showWinOverlay();
   }
 
   private bindKeyboard(): void {
@@ -1021,7 +1027,13 @@ class ShiftApp {
           this.refreshBookPickerBody();
           return;
         }
-        if (this.anyModalOpen()) this.closeModals();
+        if (this.anyModalOpen()) {
+          this.closeModals();
+          return;
+        }
+        if (this.winOverlayOpen) {
+          this.dismissWinOverlay();
+        }
         return;
       }
 
@@ -1047,10 +1059,34 @@ class ShiftApp {
 
       const vim = this.settings.vimMode;
 
-      if (this.solvedThisRun) {
+      if (this.winOverlayOpen) {
         if (e.key === 'Enter' || e.key === ' ' || lower === 'n') {
           e.preventDefault();
           this.nextLevel();
+        } else if ((vim && (lower === 'x' || e.key === '0')) || (!vim && lower === 'r')) {
+          e.preventDefault();
+          this.restart();
+        } else if (lower === 'u' || (!vim && lower === 'z') || e.key === 'Backspace') {
+          e.preventDefault();
+          this.undo();
+        }
+        return;
+      }
+
+      if (this.solvedThisRun) {
+        if (e.key === '[') {
+          if (this.active.kind === 'book' && this.active.levelId > 1) {
+            this.startLevel(this.active.bookId, this.active.levelId - 1, 'replace');
+          }
+        } else if (e.key === ']') {
+          if (this.active.kind === 'book') {
+            const book = getBookById(this.active.bookId);
+            if (this.active.levelId < book.levels.length) {
+              this.startLevel(this.active.bookId, this.active.levelId + 1, 'replace');
+            }
+          } else if (this.active.kind === 'custom') {
+            this.requestCustomPuzzle();
+          }
         } else if ((vim && (lower === 'x' || e.key === '0')) || (!vim && lower === 'r')) {
           e.preventDefault();
           this.restart();
@@ -1342,9 +1378,16 @@ class ShiftApp {
     const resetBtn = this.root.querySelector<HTMLButtonElement>('[data-ctrl="restart"]');
     const hintBtn = this.root.querySelector<HTMLButtonElement>('[data-ctrl="hint"]');
     if (undoBtn) undoBtn.disabled = this.historyIndex === 0;
-    if (redoBtn) redoBtn.disabled = this.historyIndex >= this.history.length - 1 || this.solvedThisRun;
+    if (redoBtn) redoBtn.disabled = this.historyIndex >= this.history.length - 1 || this.winOverlayOpen;
     if (resetBtn) resetBtn.disabled = this.historyIndex === 0;
     if (hintBtn) hintBtn.disabled = this.solvedThisRun;
+  }
+
+  private dismissWinOverlay(): void {
+    this.clearWinTimer();
+    this.winOverlayOpen = false;
+    this.hideWinOverlay();
+    this.updatePlayHud();
   }
 
   private showWinOverlay(): void {
@@ -1353,6 +1396,7 @@ class ShiftApp {
     const overlay = this.root.querySelector<HTMLElement>('[data-win-overlay]');
     if (!overlay) return;
 
+    this.winOverlayOpen = true;
     const moves = this.historyIndex;
     const isPerfect = this.lastWinTier === 'trophies';
     const badge = tierBadgeText(this.lastWinTier);
@@ -1363,6 +1407,7 @@ class ShiftApp {
 
     overlay.innerHTML = `
       <div class="win-card">
+        <button type="button" class="win-close" data-win-dismiss title="Inspect board (Esc)" aria-label="Close summary to inspect board">×</button>
         <div class="win-badge">${badge}</div>
         <h3 class="win-title">${headline}</h3>
         <p class="win-sub">Solved in ${moves} move${moves === 1 ? '' : 's'}${this.lastWinNewBest ? ' · New best' : ''}</p>
@@ -1376,7 +1421,12 @@ class ShiftApp {
     overlay.classList.add('visible');
     overlay.setAttribute('aria-hidden', 'false');
     overlay.inert = false;
+    this.updatePlayHud();
 
+    overlay.onclick = (e) => {
+      if (e.target === overlay) this.dismissWinOverlay();
+    };
+    overlay.querySelector('[data-win-dismiss]')?.addEventListener('click', () => this.dismissWinOverlay());
     overlay.querySelector('[data-win-replay]')?.addEventListener('click', () => this.restart());
     overlay.querySelector('[data-win-next]')?.addEventListener('click', () => this.nextLevel());
   }

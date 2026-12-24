@@ -906,6 +906,7 @@ h1 {
 }
 
 .win-card {
+  position: relative;
   width: 100%;
   max-width: 300px;
   background: var(--surface);
@@ -918,6 +919,25 @@ h1 {
   flex-direction: column;
   align-items: center;
   gap: 8px;
+}
+
+.win-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  font-size: 1.15rem;
+  line-height: 1;
+  color: var(--text-dim);
+  display: grid;
+  place-items: center;
+}
+
+.win-close:hover {
+  background: var(--surface-hover);
+  color: var(--text);
 }
 
 .win-badge {
