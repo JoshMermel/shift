@@ -312,10 +312,21 @@ export function renderBrowseBody(
       const tier = prog?.tier ?? 'none';
       const badge = tierBadgeText(tier);
       const isCurrent = lv.id === currentLevelId ? ' is-current' : '';
+      const tierDesc =
+        tier === 'trophies'
+          ? 'Perfect'
+          : tier === 'stars3'
+            ? '3 stars'
+            : tier === 'stars2'
+              ? '2 stars'
+              : tier === 'stars1'
+                ? '1 star'
+                : 'Unsolved';
+      const tileLabel = `Level ${lv.id}, ${tierDesc}${prog ? `, best ${prog.bestMoves} moves` : ''}`;
       return `
-        <button type="button" class="browse-tile tier-${tier}${isCurrent}" data-browse-pick="${lv.id}" ${isCurrent ? 'aria-current="true"' : ''}>
-          <span class="browse-tile-num">${lv.id}</span>
-          ${badge ? `<span class="browse-tile-badge">${badge}</span>` : ''}
+        <button type="button" class="browse-tile tier-${tier}${isCurrent}" data-browse-pick="${lv.id}" aria-label="${tileLabel}" ${isCurrent ? 'aria-current="true"' : ''}>
+          <span class="browse-tile-num" aria-hidden="true">${lv.id}</span>
+          ${badge ? `<span class="browse-tile-badge" aria-hidden="true">${badge}</span>` : ''}
         </button>
       `;
     })
@@ -385,23 +396,28 @@ export function renderCustomBody(
   const minColored = p.vines ? 2 : 1;
   const maxNeutral = Math.min(2, Math.max(0, maxTotal - p.numPawns));
 
-  const seg = (group: string, options: { value: string; label: string; active: boolean; disabled?: boolean }[]) =>
-    `<div class="seg-group">${options
+  const seg = (
+    group: string,
+    ariaLabel: string,
+    options: { value: string; label: string; active: boolean; disabled?: boolean }[]
+  ) =>
+    `<div class="seg-group" role="group" aria-label="${ariaLabel}">${options
       .map(
         (o) =>
-          `<button type="button" class="seg-btn ${o.active ? 'is-active' : ''}" data-gen-${group}="${o.value}" ${
+          `<button type="button" class="seg-btn ${o.active ? 'is-active' : ''}" data-gen-${group}="${o.value}" aria-pressed="${o.active}" ${
             o.disabled ? 'disabled' : ''
           }>${o.label}</button>`
       )
       .join('')}</div>`;
 
-  const modeSeg = seg('mode', [
+  const modeSeg = seg('mode', 'Movement', [
     { value: 'classic', label: 'Classic', active: p.mode === 'classic' },
     { value: 'ice', label: 'Ice', active: p.mode === 'ice' },
   ]);
 
   const sizeSeg = seg(
     'size',
+    'Board size',
     [3, 4, 5, 6, 7].map((s) => ({ value: String(s), label: `${s}×${s}`, active: p.size === s }))
   );
 
@@ -424,7 +440,7 @@ export function renderCustomBody(
     : activeGimmickNames.length > 0
       ? activeGimmickNames.join(' + ')
       : 'Optional · Vines+Bricks or Currents+Boulder combine';
-  const gimmicksPills = `<div class="gimmick-pills">${gimmickDefs
+  const gimmicksPills = `<div class="gimmick-pills" role="group" aria-label="Gimmicks">${gimmickDefs
     .map((g) => {
       const active = Boolean(p[g.key]);
       return `<button type="button" class="gimmick-pill ${active ? 'is-active' : ''}" data-gen-gimmick="${g.key}" aria-pressed="${active}" ${
@@ -435,6 +451,7 @@ export function renderCustomBody(
 
   const pawnsSeg = seg(
     'pawns',
+    'Colored dots',
     [1, 2, 3, 4, 5].map((n) => ({
       value: String(n),
       label: String(n),
@@ -445,6 +462,7 @@ export function renderCustomBody(
 
   const colorsSeg = seg(
     'colors',
+    'Colors',
     [1, 2, 3, 4, 5].map((c) => ({
       value: String(c),
       label: String(c),
@@ -455,6 +473,7 @@ export function renderCustomBody(
 
   const neutralSeg = seg(
     'neutral',
+    'Neutral dots',
     [0, 1, 2].map((n) => ({
       value: String(n),
       label: String(n),
@@ -463,7 +482,7 @@ export function renderCustomBody(
     }))
   );
 
-  const lengthSeg = seg('length', [
+  const lengthSeg = seg('length', 'Solution length', [
     { value: 'short', label: 'Short', active: p.lengthPreset === 'short' },
     { value: 'medium', label: 'Med', active: p.lengthPreset === 'medium' },
     { value: 'long', label: 'Long', active: p.lengthPreset === 'long' },

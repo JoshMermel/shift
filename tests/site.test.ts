@@ -140,16 +140,34 @@ describe('Site assets, metadata, accessibility & zero-external-network checks', 
       short_name: string;
       start_url: string;
       display: string;
-      icons: { src: string; sizes: string }[];
+      orientation?: string;
+      icons: { src: string; sizes: string; purpose?: string }[];
     };
     expect(manifest.name).toBe('SHIFT');
     expect(manifest.display).toBe('standalone');
+    expect(manifest.orientation).toBe('any');
     expect(manifest.icons.some((i) => i.sizes === '192x192')).toBe(true);
-    expect(manifest.icons.some((i) => i.sizes === '512x512')).toBe(true);
+    expect(manifest.icons.some((i) => i.sizes === '512x512' && i.purpose === 'any')).toBe(true);
+    expect(manifest.icons.some((i) => i.src.includes('maskable') && i.purpose === 'maskable')).toBe(true);
     for (const icon of manifest.icons) {
       const dims = icon.sizes.split('x').map(Number);
       expect(pngSize(icon.src.replace(/^\.\//, 'public/'))).toEqual(dims);
     }
+  });
+
+  it('accessibility, reduced-motion, and input safeguards are wired up', () => {
+    const boardSrc = read('src/ui/boardView.ts');
+    const audioSrc = read('src/engine/audio.ts');
+    expect(mainSrc).toContain('aria-live="polite"');
+    expect(mainSrc).toContain('role="dialog"');
+    expect(mainSrc).toContain("target?.closest('button')");
+    expect(mainSrc).toContain('if (e.repeat) return;');
+    expect(mainSrc).toContain('if (hadPendingDrift)');
+    expect(modalsSrc).toContain('role="group"');
+    expect(modalsSrc).toContain('aria-pressed');
+    expect(css).toContain('@media (prefers-reduced-motion: reduce)');
+    expect(boardSrc).toContain('prefers-reduced-motion: reduce');
+    expect(audioSrc).toContain('bindGestureUnlock');
   });
 
   it('theme-color matches CSS --bg in both light and dark themes before and after hydration', () => {

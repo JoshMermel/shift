@@ -175,7 +175,25 @@ class ShiftApp {
       const raw = sessionStorage.getItem(CUSTOM_SESSION_KEY);
       if (!raw) return null;
       const parsed = JSON.parse(raw) as Partial<SavedCustomSession>;
-      if (!parsed || !parsed.puzzle || !parsed.puzzle.level || !parsed.params) return null;
+      const lv = parsed?.puzzle?.level as Partial<LevelData> | undefined;
+      if (
+        !parsed ||
+        !parsed.puzzle ||
+        !lv ||
+        !parsed.params ||
+        typeof lv.size !== 'number' ||
+        lv.size < 3 ||
+        lv.size > 7 ||
+        typeof lv.opt !== 'number' ||
+        typeof lv.solution !== 'string' ||
+        !Array.isArray(lv.walls) ||
+        !Array.isArray(lv.pawns) ||
+        lv.pawns.length === 0 ||
+        !Array.isArray(lv.goals) ||
+        lv.goals.length === 0
+      ) {
+        return null;
+      }
       const normParams = normalizeCustomParams(parsed.params);
       const puzzle: CustomGenResult = {
         ...parsed.puzzle,
@@ -413,6 +431,15 @@ class ShiftApp {
     }
   }
 
+  private announce(message: string): void {
+    const el = this.root.querySelector<HTMLElement>('[data-live-status]');
+    if (!el) return;
+    el.textContent = '';
+    requestAnimationFrame(() => {
+      el.textContent = message;
+    });
+  }
+
   private clearDriftTimer(): void {
     if (this.driftTimer !== null) {
       window.clearTimeout(this.driftTimer);
@@ -612,11 +639,18 @@ class ShiftApp {
     if (this.solvedThisRun || this.anyModalOpen()) return;
     const ctx = this.activePlayContext();
     if (!ctx) return;
+    const hadPendingDrift = this.driftTimer !== null;
     this.clearDriftTimer();
     const pawns = this.currentPawns();
     const cracked = this.currentCracked();
     const pads = this.currentPads();
     const boulders = this.currentBoulders();
+    if (hadPendingDrift) {
+      this.boardView?.updatePawns(pawns, [], null, 1);
+      if (ctx.level.boulders && ctx.level.boulders.length > 0) {
+        this.boardView?.updateBoulders(boulders);
+      }
+    }
     const outcome = stepLevel(ctx.level, pawns, dir, ctx.mode, cracked, pads, boulders);
     this.boardView?.clearHint();
 
@@ -676,7 +710,7 @@ class ShiftApp {
     if (outcome.sunkPads && outcome.sunkPads.length > 0) {
       this.boardView?.updatePads(nextPads, outcome.sunkPads);
     }
-    if (outcome.pushedBoulders && outcome.pushedBoulders.length > 0) {
+    if (ctx.level.boulders && ctx.level.boulders.length > 0) {
       this.boardView?.updateBoulders(nextBoulders);
     }
 
@@ -782,9 +816,12 @@ class ShiftApp {
     const ctx = this.activePlayContext();
     if (!ctx) return;
     this.hintBusy = true;
+    const dirNames: Record<Direction, string> = { U: 'up', D: 'down', L: 'left', R: 'right' };
     if (this.historyIndex === 0 && ctx.level.solution.length > 0) {
       this.hintBusy = false;
-      this.boardView?.showHint(ctx.level.solution[0] as Direction);
+      const first = ctx.level.solution[0] as Direction;
+      this.boardView?.showHint(first);
+      this.announce(`Hint: move ${dirNames[first]}`);
       return;
     }
     const res = computeOptimalHintDetailed(
@@ -797,9 +834,16 @@ class ShiftApp {
       this.currentBoulders()
     );
     this.hintBusy = false;
-    if (res.status === 'move') this.boardView?.showHint(res.dir);
-    else if (res.status === 'unsolvable' && this.historyIndex > 0) this.boardView?.showUndoHint();
-    else if (res.status === 'unknown') this.boardView?.showUnknownHint();
+    if (res.status === 'move') {
+      this.boardView?.showHint(res.dir);
+      this.announce(`Hint: move ${dirNames[res.dir]}`);
+    } else if (res.status === 'unsolvable' && this.historyIndex > 0) {
+      this.boardView?.showUndoHint();
+      this.announce('Dead end. Undo to step back.');
+    } else if (res.status === 'unknown') {
+      this.boardView?.showUnknownHint();
+      this.announce('No hint available from this position.');
+    }
   }
 
   private nextLevel(): void {
@@ -1047,6 +1091,7 @@ class ShiftApp {
       const lower = e.key.toLowerCase();
 
       if (e.metaKey || e.ctrlKey) {
+        if (e.repeat) return;
         if (lower === 'z') {
           e.preventDefault();
           if (e.shiftKey) this.redo();
@@ -1061,6 +1106,9 @@ class ShiftApp {
       const vim = this.settings.vimMode;
 
       if (this.winOverlayOpen) {
+        if (e.repeat) return;
+        const onButton = Boolean(target?.closest('button'));
+        if ((e.key === 'Enter' || e.key === ' ') && onButton) return;
         if (e.key === 'Enter' || e.key === ' ' || lower === 'n') {
           e.preventDefault();
           this.nextLevel();
@@ -1075,6 +1123,7 @@ class ShiftApp {
       }
 
       if (this.solvedThisRun) {
+        if (e.repeat) return;
         if (e.key === '[') {
           if (this.active.kind === 'book' && this.active.levelId > 1) {
             this.startLevel(this.active.bookId, this.active.levelId - 1, 'replace');
@@ -1099,12 +1148,14 @@ class ShiftApp {
       }
 
       if (e.key === '[') {
+        if (e.repeat) return;
         if (this.active.kind === 'book' && this.active.levelId > 1) {
           this.startLevel(this.active.bookId, this.active.levelId - 1, 'replace');
         }
         return;
       }
       if (e.key === ']') {
+        if (e.repeat) return;
         if (this.active.kind === 'book') {
           const book = getBookById(this.active.bookId);
           if (this.active.levelId < book.levels.length) {
@@ -1121,7 +1172,7 @@ class ShiftApp {
         case 'ArrowDown': e.preventDefault(); this.applyMove('D'); return;
         case 'ArrowLeft': e.preventDefault(); this.applyMove('L'); return;
         case 'ArrowRight': e.preventDefault(); this.applyMove('R'); return;
-        case 'Backspace': e.preventDefault(); this.undo(); return;
+        case 'Backspace': if (!e.repeat) { e.preventDefault(); this.undo(); } return;
       }
 
       if (vim) {
@@ -1130,11 +1181,11 @@ class ShiftApp {
           case 'j': e.preventDefault(); this.applyMove('D'); break;
           case 'h': e.preventDefault(); this.applyMove('L'); break;
           case 'l': e.preventDefault(); this.applyMove('R'); break;
-          case 'u': e.preventDefault(); this.undo(); break;
-          case 'r': e.preventDefault(); this.redo(); break;
+          case 'u': if (!e.repeat) { e.preventDefault(); this.undo(); } break;
+          case 'r': if (!e.repeat) { e.preventDefault(); this.redo(); } break;
           case 'x':
-          case '0': e.preventDefault(); this.restart(); break;
-          case '/': e.preventDefault(); this.triggerHint(); break;
+          case '0': if (!e.repeat) { e.preventDefault(); this.restart(); } break;
+          case '/': if (!e.repeat) { e.preventDefault(); this.triggerHint(); } break;
         }
       } else {
         switch (lower) {
@@ -1143,10 +1194,10 @@ class ShiftApp {
           case 'a': e.preventDefault(); this.applyMove('L'); break;
           case 'd': e.preventDefault(); this.applyMove('R'); break;
           case 'u':
-          case 'z': e.preventDefault(); this.undo(); break;
-          case 'y': e.preventDefault(); this.redo(); break;
-          case 'r': e.preventDefault(); this.restart(); break;
-          case 'h': e.preventDefault(); this.triggerHint(); break;
+          case 'z': if (!e.repeat) { e.preventDefault(); this.undo(); } break;
+          case 'y': if (!e.repeat) { e.preventDefault(); this.redo(); } break;
+          case 'r': if (!e.repeat) { e.preventDefault(); this.restart(); } break;
+          case 'h': if (!e.repeat) { e.preventDefault(); this.triggerHint(); } break;
         }
       }
     });
@@ -1205,6 +1256,7 @@ class ShiftApp {
       else if (hasCurrents) ruleNote = book.mode === 'ice' ? 'Dots slide · currents drift 1 cell' : 'Currents drift resting dots 1 cell';
       else if (hasBoulders) ruleNote = book.mode === 'ice' ? 'Dots slide · shove boulders 1 cell' : 'Push boulders 1 cell into open space';
       else if (book.mode === 'ice') ruleNote = 'Dots slide to walls';
+      else if (book.id === 901) ruleNote = 'Shift all dots onto matching squares';
     } else if (this.customPuzzle) {
       const p = this.customParams;
       bookBtnLabel = `Custom #${this.customCounter}`;
@@ -1276,6 +1328,7 @@ class ShiftApp {
         </footer>
 
         <p class="kbd-hint" data-kbd-hint>${kb.moveDesc} or swipe · ${navHint}</p>
+        <div class="sr-only" role="status" aria-live="polite" data-live-status></div>
       </div>
       ${renderSettingsModalShell(this.settings, this.activeModal === 'settings')}
       ${renderBookPickerModalShell(this.activeModal === 'books')}
@@ -1409,9 +1462,9 @@ class ShiftApp {
     const isCustom = this.active.kind === 'custom';
 
     overlay.innerHTML = `
-      <div class="win-card">
+      <div class="win-card" role="dialog" aria-modal="true" aria-label="Level complete">
         <button type="button" class="win-close" data-win-dismiss title="Inspect board (Esc)" aria-label="Close summary to inspect board">×</button>
-        <div class="win-badge">${badge}</div>
+        <div class="win-badge" aria-hidden="true">${badge}</div>
         <h3 class="win-title">${headline}</h3>
         <p class="win-sub">Solved in ${moves} move${moves === 1 ? '' : 's'}${this.lastWinNewBest ? ' · New best' : ''}</p>
         ${nextGoal ? `<p class="win-next-goal">${nextGoal}</p>` : ''}
@@ -1425,13 +1478,17 @@ class ShiftApp {
     overlay.setAttribute('aria-hidden', 'false');
     overlay.inert = false;
     this.updatePlayHud();
+    this.announce(`${headline} Solved in ${moves} move${moves === 1 ? '' : 's'}.`);
 
     overlay.onclick = (e) => {
       if (e.target === overlay) this.dismissWinOverlay();
     };
     overlay.querySelector('[data-win-dismiss]')?.addEventListener('click', () => this.dismissWinOverlay());
     overlay.querySelector('[data-win-replay]')?.addEventListener('click', () => this.restart());
-    overlay.querySelector('[data-win-next]')?.addEventListener('click', () => this.nextLevel());
+    const nextBtn = overlay.querySelector<HTMLButtonElement>('[data-win-next]');
+    nextBtn?.addEventListener('click', () => this.nextLevel());
+    if (nextBtn && !nextBtn.disabled) nextBtn.focus();
+    else overlay.querySelector<HTMLButtonElement>('[data-win-replay]')?.focus();
   }
 
   private hideWinOverlay(): void {
@@ -1450,6 +1507,6 @@ if (appRoot) {
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    void navigator.serviceWorker.register('./sw.js', { scope: './' });
+    void navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
   });
 }

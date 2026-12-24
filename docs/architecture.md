@@ -76,4 +76,8 @@ LevelData + live state (pawns, cracked, pads, boulders)
 
 ## 4. C++ Campaign Generators (`tools/`)
 
-Campaign books are generated offline by compiled C++17 exact-BFS search tools in `tools/` (`gen_packs.cpp`, `gen_ice_packs.cpp`, `gen_new_books.cpp`, `gen_linked_books.cpp`, `gen_biome_books.cpp`, `gen_expansion_books.cpp`, `gen_swamp_tidepool.cpp`, `gen_mines_factory.cpp`, `gen_hybrids.cpp`). Every generated puzzle is checked for exact optimal length, low optimal-path multiplicity, non-trivial depth over Manhattan distance, and gimmick-specific quality gates (e.g., double ablation for Desert Neutral `○` dots; zero starting dots on Swamp lily pads). Compiled binaries (`tools/gen_*`) are gitignored.
+Campaign books are generated offline by compiled C++17 exact-BFS search tools in `tools/` (`gen_packs.cpp`, `gen_ice_packs.cpp`, `gen_new_books.cpp`, `gen_linked_books.cpp`, `gen_biome_books.cpp`, `gen_expansion_books.cpp`, `gen_swamp_tidepool.cpp`, `gen_mines_factory.cpp`, `gen_hybrids.cpp`). Every generated puzzle is checked for exact optimal length, low optimal-path multiplicity, non-trivial depth over Manhattan distance, and gimmick-specific quality gates (e.g., double ablation for Desert Neutral `○` dots; zero starting dots on Swamp lily pads). Compiled binaries (`tools/gen_*`) are gitignored; compile any generator locally with:
+
+```bash
+clang++ -O3 -std=c++17 tools/<generator>.cpp -o tools/<generator> && ./tools/<generator>
+```

@@ -42,7 +42,7 @@ SHIFT is an independent tribute to Nitako's discontinued Android game **Move: A 
   - Core: `Intro · Boulders`, `4×4 · Boulders`, `5×5 · Boulders`
   - Crossovers: `5×5 · Ice Quarry` (Ice + Mines), `5×5 · River Quarry` (Mines + Tide Pool)
 - **Custom Puzzle Generator** — Generate fresh, exact-optimal puzzles on the fly in a background Web Worker. Choose movement physics (`Classic` / `Ice`), board size (`3×3`–`7×7`), optional biome gimmicks (`Vines`, `Bricks`, `Pads`, `Currents`, `Boulder`, plus hybrids like `Vines + Bricks` and `Currents + Boulder`), colored dots (`1`–`5`), number of colors, neutral dots (`0`–`2`), and target solution length (`Short`, `Med`, `Long`, or an `Exact` move count).
-- **Live Exact Optimal Hints** — Built-in A\* (Classic) and exact BFS (Ice) solvers compute a genuinely optimal next move from *any* board state, even if you wander off-path.
+- **Live Exact Optimal Hints** — Built-in A\* (Classic) and exact BFS (Ice) solvers compute a genuinely optimal next move from *any* board state, even if you wander off-path. Hints are always free and never lock you out of earning `🏆🏆🏆` on an optimal solve.
 - **Hidden-Par Reward Tiers** — No forced move-limit game overs. Par stays hidden during play; on victory, you earn a tier and learn how many moves reach the next tier up:
   - **🏆🏆🏆 Perfect**: exact optimal move count
   - **★★★ Near Perfect**: within 2–3 moves of optimal

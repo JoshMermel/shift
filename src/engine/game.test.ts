@@ -518,6 +518,21 @@ describe('Temple & Crumbling Bricks optimal hints after shattering a brick', () 
       expect(steps).toBe(lv.opt - 1);
     }
   });
+
+  it('Book 804 Lv 9 rapid D then U moves boulder onto cell 22 via current drift', () => {
+    const book = allBooks.find((b) => b.id === 804)!;
+    const lv = book.levels[8]; // level 9
+    expect(lv.id).toBe(9);
+    const p0 = createInitialPawns(lv);
+    const b0 = lv.boulders!.slice();
+    const out1 = stepLevel(lv, p0, 'D', book.mode, [], [], b0);
+    expect(out1.changed).toBe(true);
+    expect(out1.midBoulders).toBeDefined();
+    expect(out1.nextBoulders).toBeDefined();
+    const out2 = stepLevel(lv, out1.nextPawns, 'U', book.mode, [], [], out1.nextBoulders!);
+    expect(out2.changed).toBe(true);
+    expect(out2.nextBoulders).toEqual([22]);
+  });
 });
 
 describe('On-the-fly custom level generator', () => {

@@ -59,6 +59,10 @@ export class BoardView {
     this.root.append(this.gridEl, this.pawnsLayer, this.hintOverlay);
   }
 
+  private reducedMotion(): boolean {
+    return typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  }
+
   setColorBlind(enabled: boolean): void {
     this.colorBlind = enabled;
     this.root.classList.toggle('color-blind', enabled);
@@ -104,6 +108,21 @@ export class BoardView {
     this.root.classList.toggle('biome-mines', primaryBiome === 'mines');
     this.root.classList.toggle('has-forest', hasForest);
     this.root.classList.toggle('grid-large', size >= 7);
+
+    const coloredCount = pawns.filter((p) => p.color >= 0).length;
+    const neutralCount = pawns.length - coloredCount;
+    const features: string[] = [mode === 'ice' ? 'Ice sliding' : 'Classic'];
+    if (level.links && level.links.length > 0) features.push('vine-linked dots');
+    if (level.cracked && level.cracked.length > 0) features.push('crumbling bricks');
+    if (level.pads && level.pads.length > 0) features.push('sinking lily pads');
+    if (level.currents && level.currents.length > 0) features.push('water currents');
+    if (level.boulders && level.boulders.length > 0) features.push('pushable boulder');
+    if (neutralCount > 0) features.push(`${neutralCount} neutral dot${neutralCount === 1 ? '' : 's'}`);
+    this.root.setAttribute('role', 'img');
+    this.root.setAttribute(
+      'aria-label',
+      `${size} by ${size} SHIFT puzzle board, ${coloredCount} colored dot${coloredCount === 1 ? '' : 's'}, ${features.join(', ')}`
+    );
 
     this.gridEl.innerHTML = '';
     this.crackedEls.clear();
@@ -316,7 +335,7 @@ export class BoardView {
       const seated = isGoalCellForColor(this.level, p.pos, p.color);
       el.classList.toggle('is-seated', seated);
 
-      if (dir && blockedSet.has(p.id)) {
+      if (dir && blockedSet.has(p.id) && !this.reducedMotion()) {
         const disc = el.firstElementChild as HTMLElement | null;
         if (disc) {
           const [bx, by] = BUMP_OFFSET[dir];
@@ -340,7 +359,7 @@ export class BoardView {
         if (!anchor) continue;
         ref.slotEl.style.setProperty('--col', String(anchor.pos % size));
         ref.slotEl.style.setProperty('--row', String(Math.floor(anchor.pos / size)));
-        if (dir && blockedSet.has(anchor.id)) {
+        if (dir && blockedSet.has(anchor.id) && !this.reducedMotion()) {
           const [bx, by] = BUMP_OFFSET[dir];
           ref.bumpEl.animate(
             [
@@ -362,7 +381,7 @@ export class BoardView {
     for (const [pos, el] of this.crackedEls.entries()) {
       const shattered = !intactSet.has(pos);
       el.classList.toggle('is-shattered', shattered);
-      if (brokenSet.has(pos)) {
+      if (brokenSet.has(pos) && !this.reducedMotion()) {
         el.animate(
           [
             { transform: 'scale(1)', opacity: 1 },
@@ -382,7 +401,7 @@ export class BoardView {
     for (const [pos, el] of this.padEls.entries()) {
       const sunk = !intactSet.has(pos);
       el.classList.toggle('is-sunk', sunk);
-      if (sunkSet.has(pos)) {
+      if (sunkSet.has(pos) && !this.reducedMotion()) {
         const leaf = el.querySelector<HTMLElement>('.pad-leaf');
         leaf?.animate(
           [

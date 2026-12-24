@@ -16,6 +16,39 @@ class SoundEngine {
   private ctx: AudioContext | null = null;
   private noiseBuf: AudioBuffer | null = null;
   private muted = false;
+  private unlockBound = false;
+
+  constructor() {
+    this.bindGestureUnlock();
+  }
+
+  /**
+   * iOS Safari only unlocks Web Audio inside discrete activation gestures
+   * (touchend / pointerup / click / keydown), not during swipe pointermove.
+   */
+  private bindGestureUnlock(): void {
+    if (this.unlockBound || typeof window === 'undefined') return;
+    this.unlockBound = true;
+    const events: (keyof WindowEventMap)[] = ['touchend', 'pointerup', 'click', 'keydown'];
+    const unlock = () => {
+      if (this.muted) return;
+      const ctx = this.ensureContext();
+      if (!ctx) return;
+      const cleanup = () => {
+        if (ctx.state === 'running') {
+          for (const ev of events) window.removeEventListener(ev, unlock, true);
+        }
+      };
+      if (ctx.state === 'running') {
+        cleanup();
+      } else {
+        ctx.resume().then(cleanup).catch(() => {});
+      }
+    };
+    for (const ev of events) {
+      window.addEventListener(ev, unlock, { capture: true, passive: true });
+    }
+  }
 
   // Biome scales
   private readonly cavesHz = [440.0, 493.88, 523.25, 587.33, 659.25, 698.46, 783.99, 880.0]; // A minor
