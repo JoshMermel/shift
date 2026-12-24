@@ -6,7 +6,7 @@
 - **Direct, local spatial physics:** Every gimmick should be readable at a glance with local cause-and-effect (no remote switches/triggers, no wraparound/portals).
 - **Terminology:** Call movable circles **dots** everywhere in UI copy.
 - **Hidden par & generous scoring:** Never show optimal move count during play; award `🏆🏆🏆` (exact optimal), `★★★` (near optimal), `★★` (OK), or `★` (any solve), showing the move target for the next tier up on the victory card.
-- **Audio layering:** Special gimmick SFX (`playShatter`, `playSink`, `playBoulderPush`) always layer on top of `sound.playMove(...)` so the musical scale is never interrupted.
+- **Audio layering:** Special gimmick SFX (`playShatter`, `playSink`, `playBoulderPush`) always layer on top of `sound.playMove(...)` during play so the musical contour is never interrupted. On a winning move, `sound.playWin(...)` replaces `playMove` with a resolution pickup from the prior scale degree plus the tier cadence.
 - **Swamp invariant:** Zero dots may start on top of a lily pad.
 - **Desert invariant:** Every Neutral `○` dot campaign puzzle must fail both removal ablation and static-wall freeze ablation within `opt` moves.
 

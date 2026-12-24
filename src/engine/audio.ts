@@ -1,64 +1,137 @@
-import type { Biome } from './types';
+import type { Biome, RewardTier } from './types';
+
+/**
+ * 14-step seamless arch contour over an 8-note biome scale (indices 0..7):
+ * climbs cleanly 0..7 on short/medium puzzles, then breathes smoothly back
+ * down 6..1 on longer solves instead of jumping down an octave cliff.
+ */
+export const ARCH_CONTOUR: readonly number[] = [0, 1, 2, 3, 4, 5, 6, 7, 6, 5, 4, 3, 2, 1];
+
+/**
+ * One-octave base pitch classes for each biome. `scaleNote(biome, step)` wraps
+ * any positive or negative integer degree by exact powers of two so every
+ * melodic note and diatonic harmony interval stays 100% in key.
+ */
+export const BIOME_OCTAVE_SCALES: Record<Biome, readonly number[]> = {
+  // A natural minor (7 notes/oct)
+  caves: [440.0, 493.88, 523.25, 587.33, 659.25, 698.46, 783.99],
+  // C major pentatonic (5 notes/oct)
+  ice: [523.25, 587.33, 659.25, 783.99, 880.0],
+  // G major pentatonic (5 notes/oct)
+  forest: [392.0, 440.0, 493.88, 587.33, 659.25],
+  // E Phrygian / E minor (7 notes/oct, matches E-minor cathedral choir)
+  temple: [164.81, 174.61, 196.0, 220.0, 246.94, 261.63, 293.66],
+  // D Dorian (7 notes/oct)
+  desert: [293.66, 329.63, 349.23, 392.0, 440.0, 493.88, 523.25],
+  // E Dorian hexatonic (6 notes/oct, rooted on B3..A4)
+  swamp: [246.94, 293.66, 329.63, 369.99, 392.0, 440.0],
+  // F major pentatonic (5 notes/oct)
+  tidepool: [349.23, 392.0, 440.0, 523.25, 587.33],
+  // G minor pentatonic (5 notes/oct)
+  mines: [196.0, 233.08, 261.63, 293.66, 349.23],
+};
+
+/** Resolve any integer scale degree (negative, zero, or >= scale length) in key. */
+export function scaleNote(biome: Biome, step: number): number {
+  const base = BIOME_OCTAVE_SCALES[biome];
+  const n = base.length;
+  const octShift = Math.floor(step / n);
+  const idx = ((step % n) + n) % n;
+  return base[idx] * Math.pow(2, octShift);
+}
+
+/** Map a 0-based move index to its arch-contour scale degree (0..7). */
+export function moveDegree(moveIndex: number): number {
+  const n = ARCH_CONTOUR.length;
+  return ARCH_CONTOUR[((moveIndex % n) + n) % n];
+}
+
+/**
+ * Pick the primary musical biome key for a biome list (used for key-aware
+ * drift chimes and resolution pickups).
+ */
+export function resolvePrimaryAudioBiome(biomes: Biome | Biome[]): Biome {
+  const list = Array.isArray(biomes) ? (biomes.length > 0 ? biomes : ['caves']) : [biomes];
+  if (list.includes('forest') && list.includes('temple')) return 'forest';
+  if (list.includes('mines') && list.includes('tidepool')) return 'mines';
+  if (list.includes('desert') && list.includes('temple')) return 'desert';
+  if (list.includes('ice') && list.includes('mines')) return 'mines';
+  if (list.includes('ice') && list.includes('swamp')) return 'swamp';
+  if (list.includes('ice') && list.includes('tidepool')) return 'tidepool';
+  if (list.includes('ice') && list.includes('forest')) return 'ice';
+  if (list.includes('ice') && list.includes('temple')) return 'ice';
+  if (list.includes('ice') && list.includes('desert')) return 'desert';
+  if (list.includes('ice')) return 'ice';
+  if (list.includes('forest')) return 'forest';
+  if (list.includes('temple')) return 'temple';
+  if (list.includes('desert')) return 'desert';
+  if (list.includes('swamp')) return 'swamp';
+  if (list.includes('tidepool')) return 'tidepool';
+  if (list.includes('mines')) return 'mines';
+  return 'caves';
+}
 
 /**
  * Pure Web Audio synthesizer with eight distinct biome instrument ensembles
  * plus consonant cross-biome duets (zero external audio files):
- * - caves:    Warm marimba (A natural minor)
+ * - caves:    Warm acoustic marimba (A natural minor)
  * - ice:      Piano + xylophone (C major pentatonic)
  * - forest:   Breathy flute + warm bowed violin (G major pentatonic)
  * - temple:   Temple drums + formant-filtered cathedral choir (E minor / Phrygian)
  * - desert:   Plucked oud/harp + warm hand drum (D Dorian)
- * - swamp:    Hollow wooden percussion + warm bassoon/raindrop pluck (E Dorian)
+ * - swamp:    Hollow wooden percussion + warm raindrop pluck (E Dorian)
  * - tidepool: Tropical steel pan / kalimba + airy ocean shimmer (F major pentatonic)
  * - mines:    Deep bass pizzicato + stone clack (G minor pentatonic)
+ *
+ * Every voice routes through a shared master gain -> soft limiter bus.
  */
 class SoundEngine {
   private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private limiter: DynamicsCompressorNode | null = null;
   private noiseBuf: AudioBuffer | null = null;
   private muted = false;
-  private unlockBound = false;
+  private lifecycleBound = false;
 
   constructor() {
-    this.bindGestureUnlock();
+    this.bindLifecycleHandlers();
   }
 
   /**
-   * iOS Safari only unlocks Web Audio inside discrete activation gestures
-   * (touchend / pointerup / click / keydown), not during swipe pointermove.
+   * iOS Safari requires discrete activation gestures (touchend / pointerup /
+   * click / keydown) to unlock Web Audio (swipe pointermove does not count),
+   * and enters the `'interrupted'` state on phone calls / app switches.
    */
-  private bindGestureUnlock(): void {
-    if (this.unlockBound || typeof window === 'undefined') return;
-    this.unlockBound = true;
+  private bindLifecycleHandlers(): void {
+    if (this.lifecycleBound || typeof window === 'undefined') return;
+    this.lifecycleBound = true;
+
     const events: (keyof WindowEventMap)[] = ['touchend', 'pointerup', 'click', 'keydown'];
     const unlock = () => {
       if (this.muted) return;
       const ctx = this.ensureContext();
       if (!ctx) return;
-      const cleanup = () => {
-        if (ctx.state === 'running') {
-          for (const ev of events) window.removeEventListener(ev, unlock, true);
-        }
-      };
-      if (ctx.state === 'running') {
-        cleanup();
-      } else {
-        ctx.resume().then(cleanup).catch(() => {});
+      if ((ctx.state as string) !== 'running') {
+        void ctx.resume().catch(() => {});
       }
     };
     for (const ev of events) {
       window.addEventListener(ev, unlock, { capture: true, passive: true });
     }
-  }
 
-  // Biome scales
-  private readonly cavesHz = [440.0, 493.88, 523.25, 587.33, 659.25, 698.46, 783.99, 880.0]; // A minor
-  private readonly iceHz = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51]; // C maj pent
-  private readonly forestHz = [392.0, 440.0, 493.88, 587.33, 659.25, 783.99, 880.0, 987.77]; // G maj pent
-  private readonly templeDrumHz = [130.81, 146.83, 164.81, 174.61, 196.0, 164.81, 146.83, 123.47];
-  private readonly desertHz = [293.66, 329.63, 349.23, 392.0, 440.0, 493.88, 523.25, 587.33]; // D Dorian
-  private readonly swampHz = [246.94, 293.66, 329.63, 369.99, 392.0, 440.0, 493.88, 587.33]; // E Dorian
-  private readonly tideHz = [349.23, 392.0, 440.0, 523.25, 587.33, 698.46, 783.99, 880.0]; // F maj pent
-  private readonly minesHz = [196.0, 233.08, 261.63, 293.66, 349.23, 392.0, 466.16, 523.25]; // G min pent
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (!this.ctx) return;
+        if (document.visibilityState === 'hidden') {
+          if (this.ctx.state === 'running') {
+            void this.ctx.suspend().catch(() => {});
+          }
+        } else if (!this.muted && (this.ctx.state as string) !== 'running') {
+          void this.ctx.resume().catch(() => {});
+        }
+      });
+    }
+  }
 
   setMuted(muted: boolean): void {
     this.muted = muted;
@@ -71,18 +144,32 @@ class SoundEngine {
         window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = 0.92;
+      this.limiter = this.ctx.createDynamicsCompressor();
+      this.limiter.threshold.value = -10;
+      this.limiter.knee.value = 6;
+      this.limiter.ratio.value = 8;
+      this.limiter.attack.value = 0.003;
+      this.limiter.release.value = 0.12;
+      this.masterGain.connect(this.limiter);
+      this.limiter.connect(this.ctx.destination);
     }
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+    if ((this.ctx.state as string) !== 'running') {
+      void this.ctx.resume().catch(() => {});
     }
     return this.ctx;
+  }
+
+  private outputNode(ctx: AudioContext): AudioNode {
+    return this.masterGain ?? ctx.destination;
   }
 
   private getNoiseBuffer(ctx: AudioContext): AudioBuffer {
     if (this.noiseBuf && this.noiseBuf.sampleRate === ctx.sampleRate) {
       return this.noiseBuf;
     }
-    const len = Math.floor(ctx.sampleRate * 0.25);
+    const len = Math.floor(ctx.sampleRate * 0.4);
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
     const data = buf.getChannelData(0);
     for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
@@ -111,7 +198,7 @@ class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.outputNode(ctx));
     osc.start(now);
     osc.stop(now + duration + 0.02);
   }
@@ -137,22 +224,30 @@ class SoundEngine {
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(gainPeak, now + 0.006);
+    gain.gain.exponentialRampToValueAtTime(gainPeak, now + 0.005);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
-    src.start(now);
+    gain.connect(this.outputNode(ctx));
+    // Random start offset within the buffer gives organic micro-variation per hit
+    src.start(now, Math.random() * 0.12);
     src.stop(now + duration + 0.02);
+  }
+
+  /** Caves: Warm acoustic marimba (sine fundamental + short 4x wood-bar partial + soft mallet tick) */
+  private playMarimbaNote(hz: number, startOffset: number, duration = 0.18, vol = 1): void {
+    this.tone(hz, startOffset, duration, 0.105 * vol, 'sine', 0.004);
+    this.tone(hz * 4, startOffset, Math.min(0.055, duration * 0.35), 0.022 * vol, 'sine', 0.003);
+    this.noiseBurst(startOffset, 0.012, Math.min(2600, hz * 3.5), 2.8, 0.016 * vol);
   }
 
   /** Ice: Bright xylophone wooden attack + singing piano body */
   private playIceNote(hz: number, startOffset: number, duration = 0.28, vol = 1): void {
     this.tone(hz * 3, startOffset, 0.055, 0.024 * vol, 'sine', 0.003);
     this.tone(hz * 4.02, startOffset, 0.032, 0.014 * vol, 'triangle', 0.003);
-    this.tone(hz, startOffset, duration, 0.08 * vol, 'sine', 0.005);
-    this.tone(hz * 2, startOffset, duration * 0.55, 0.022 * vol, 'triangle', 0.005);
+    this.tone(hz, startOffset, duration, 0.088 * vol, 'sine', 0.005);
+    this.tone(hz * 2, startOffset, duration * 0.55, 0.024 * vol, 'triangle', 0.005);
   }
 
   /** Forest: Airy flute note with gentle breath transient + subtle vibrato */
@@ -174,18 +269,18 @@ class SoundEngine {
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.082 * vol, now + 0.032);
+    gain.gain.exponentialRampToValueAtTime(0.095 * vol, now + 0.03);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.outputNode(ctx));
     osc.start(now);
     lfo.start(now);
     osc.stop(now + duration + 0.02);
     lfo.stop(now + duration + 0.02);
 
-    this.tone(hz * 2, startOffset, duration * 0.7, 0.014 * vol, 'sine', 0.035);
-    this.noiseBurst(startOffset, 0.04, Math.min(3200, hz * 2.5), 3.0, 0.014 * vol);
+    this.tone(hz * 2, startOffset, duration * 0.7, 0.016 * vol, 'sine', 0.032);
+    this.noiseBurst(startOffset, 0.04, Math.min(3200, hz * 2.5), 3.0, 0.016 * vol);
   }
 
   /** Forest: Warm bowed violin swell */
@@ -201,11 +296,11 @@ class SoundEngine {
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.042 * vol, now + 0.07);
+    gain.gain.exponentialRampToValueAtTime(0.048 * vol, now + 0.068);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.outputNode(ctx));
 
     for (const detune of [-5, 5]) {
       const osc = ctx.createOscillator();
@@ -218,28 +313,48 @@ class SoundEngine {
     }
   }
 
-  /** Temple: Punchy resonant temple drum hit */
+  /**
+   * Temple: Punchy resonant temple drum hit with a 2x mid-range body harmonic
+   * and 950 Hz skin knock so it remains audible on phone speakers.
+   */
   private playDrumHit(baseHz: number, startOffset: number, duration = 0.17, vol = 1): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime + startOffset;
+    const out = this.outputNode(ctx);
 
     const osc = ctx.createOscillator();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(baseHz * 1.75, now);
-    osc.frequency.exponentialRampToValueAtTime(baseHz * 0.58, now + 0.065);
+    osc.frequency.setValueAtTime(baseHz * 1.6, now);
+    osc.frequency.exponentialRampToValueAtTime(baseHz * 0.62, now + 0.065);
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.14 * vol, now + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.125 * vol, now + 0.005);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(out);
     osc.start(now);
     osc.stop(now + duration + 0.02);
 
-    this.noiseBurst(startOffset, 0.026, 900, 1.4, 0.032 * vol);
+    // Mid-range drum shell overtone (2x..1.25x) for small phone/laptop speakers
+    const bodyOsc = ctx.createOscillator();
+    bodyOsc.type = 'triangle';
+    bodyOsc.frequency.setValueAtTime(baseHz * 2.1, now);
+    bodyOsc.frequency.exponentialRampToValueAtTime(baseHz * 1.25, now + 0.055);
+
+    const bodyGain = ctx.createGain();
+    bodyGain.gain.setValueAtTime(0.0001, now);
+    bodyGain.gain.exponentialRampToValueAtTime(0.048 * vol, now + 0.004);
+    bodyGain.gain.exponentialRampToValueAtTime(0.0001, now + Math.min(0.095, duration * 0.65));
+
+    bodyOsc.connect(bodyGain);
+    bodyGain.connect(out);
+    bodyOsc.start(now);
+    bodyOsc.stop(now + Math.min(0.11, duration * 0.7) + 0.02);
+
+    this.noiseBurst(startOffset, 0.026, 950, 1.4, 0.04 * vol);
   }
 
   /** Temple: Resonant formant-filtered cathedral choir voice ("Ahh") */
@@ -248,23 +363,23 @@ class SoundEngine {
     if (!ctx) return;
     const now = ctx.currentTime + startOffset;
 
-    const masterGain = ctx.createGain();
-    masterGain.gain.setValueAtTime(0.0001, now);
-    masterGain.gain.exponentialRampToValueAtTime(0.055 * vol, now + 0.11);
-    masterGain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-    masterGain.connect(ctx.destination);
+    const choirGain = ctx.createGain();
+    choirGain.gain.setValueAtTime(0.0001, now);
+    choirGain.gain.exponentialRampToValueAtTime(0.062 * vol, now + 0.1);
+    choirGain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    choirGain.connect(this.outputNode(ctx));
 
     const f1 = ctx.createBiquadFilter();
     f1.type = 'bandpass';
     f1.frequency.setValueAtTime(720, now);
     f1.Q.setValueAtTime(4.0, now);
-    f1.connect(masterGain);
+    f1.connect(choirGain);
 
     const f2 = ctx.createBiquadFilter();
     f2.type = 'bandpass';
     f2.frequency.setValueAtTime(1180, now);
     f2.Q.setValueAtTime(4.8, now);
-    f2.connect(masterGain);
+    f2.connect(choirGain);
 
     for (const detune of [-7, 0, 7]) {
       const osc = ctx.createOscillator();
@@ -296,38 +411,38 @@ class SoundEngine {
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.085 * vol, now + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.092 * vol, now + 0.005);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     osc.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.outputNode(ctx));
     osc.start(now);
     osc.stop(now + duration + 0.02);
 
-    // Warm fundamental body
-    this.tone(hz, startOffset, duration * 0.9, 0.04 * vol, 'triangle', 0.004);
+    this.tone(hz, startOffset, duration * 0.9, 0.042 * vol, 'triangle', 0.004);
   }
 
-  /** Swamp: Hollow wooden kalimba / frog knock + warm reedy bassoon body */
-  private playSwampWood(hz: number, startOffset: number, duration = 0.22, vol = 1): void {
-    this.tone(hz, startOffset, duration, 0.085 * vol, 'triangle', 0.005);
-    this.tone(hz * 2.5, startOffset, 0.045, 0.024 * vol, 'sine', 0.003);
-    this.noiseBurst(startOffset, 0.018, Math.min(1800, hz * 3.2), 3.2, 0.02 * vol);
+  /** Swamp: Hollow wooden kalimba / frog knock + warm reedy body (normalized to match other biomes) */
+  private playSwampWood(hz: number, startOffset: number, duration = 0.23, vol = 1): void {
+    this.tone(hz, startOffset, duration, 0.115 * vol, 'triangle', 0.005);
+    this.tone(hz * 2, startOffset, 0.06, 0.032 * vol, 'sine', 0.003);
+    this.noiseBurst(startOffset, 0.02, Math.min(1800, hz * 3.2), 3.0, 0.026 * vol);
   }
 
   /** Tide Pool: Bright tropical steel pan / kalimba chime with warm harmonic bloom */
   private playSteelPan(hz: number, startOffset: number, duration = 0.3, vol = 1): void {
-    this.tone(hz, startOffset, duration, 0.08 * vol, 'sine', 0.004);
-    this.tone(hz * 2, startOffset, duration * 0.72, 0.03 * vol, 'sine', 0.005);
-    this.tone(hz * 3.01, startOffset, duration * 0.25, 0.014 * vol, 'triangle', 0.003);
+    this.tone(hz, startOffset, duration, 0.092 * vol, 'sine', 0.004);
+    this.tone(hz * 2, startOffset, duration * 0.72, 0.034 * vol, 'sine', 0.005);
+    this.tone(hz * 3.01, startOffset, duration * 0.25, 0.016 * vol, 'triangle', 0.003);
   }
 
-  /** Mines: Warm earthy bass pizzicato + crisp pickaxe stone clack */
-  private playMinesPluck(hz: number, startOffset: number, duration = 0.22, vol = 1): void {
-    this.tone(hz, startOffset, duration, 0.1 * vol, 'triangle', 0.004);
-    this.tone(hz * 2, startOffset, 0.07, 0.024 * vol, 'sine', 0.003);
-    this.noiseBurst(startOffset, 0.022, 1300, 2.0, 0.025 * vol);
+  /** Mines: Warm earthy bass pizzicato + crisp mid overtone & pickaxe stone clack */
+  private playMinesPluck(hz: number, startOffset: number, duration = 0.23, vol = 1): void {
+    this.tone(hz, startOffset, duration, 0.11 * vol, 'triangle', 0.004);
+    this.tone(hz * 2, startOffset, 0.095, 0.036 * vol, 'triangle', 0.003);
+    this.tone(hz * 3, startOffset, 0.045, 0.016 * vol, 'sine', 0.003);
+    this.noiseBurst(startOffset, 0.022, 1300, 2.0, 0.03 * vol);
   }
 
   private normalizeBiomes(biomes: Biome | Biome[]): Biome[] {
@@ -343,166 +458,169 @@ class SoundEngine {
     const hasSwamp = list.includes('swamp');
     const hasTide = list.includes('tidepool');
     const hasMines = list.includes('mines');
+    const deg = moveDegree(moveIndex);
 
-    // Cross-biome duets
+    // Cross-biome duets (every campaign hybrid has an explicit branch)
     if (hasForest && hasTemple) {
-      const hz = this.forestHz[moveIndex % this.forestHz.length];
-      this.playFluteNote(hz, 0, 0.22, 0.85);
-      this.playDrumHit(this.templeDrumHz[moveIndex % this.templeDrumHz.length], 0, 0.13, 0.52);
+      const hz = scaleNote('forest', deg);
+      this.playFluteNote(hz, 0, 0.22, 0.88);
+      this.playDrumHit(scaleNote('temple', deg), 0, 0.13, 0.52);
       if (newlySeated) {
-        this.playViolinNote(hz * 0.75, 0.02, 0.38, 0.8);
-        this.playChoirNote(392.0, 0.025, 0.44, 0.6);
+        this.playViolinNote(scaleNote('forest', deg - 2), 0.02, 0.38, 0.8);
+        this.playChoirNote(392.0, 0.025, 0.44, 0.62); // G4 (in G major & E minor)
       }
       return;
     }
 
     if (hasMines && hasTide) {
-      const hz = this.minesHz[moveIndex % this.minesHz.length];
-      this.playMinesPluck(hz, 0, 0.22, 0.82);
+      const hz = scaleNote('mines', deg);
+      this.playMinesPluck(hz, 0, 0.22, 0.84);
       this.playSteelPan(hz * 2, 0.01, 0.24, 0.58);
-      if (newlySeated) this.playSteelPan(hz * 3, 0.03, 0.3, 0.65);
+      if (newlySeated) this.playSteelPan(scaleNote('mines', deg + 2) * 2, 0.03, 0.3, 0.68);
       return;
     }
 
     if (hasDesert && hasTemple) {
-      const hz = this.desertHz[moveIndex % this.desertHz.length];
-      this.playOudPluck(hz, 0, 0.24, 0.88);
-      this.playDrumHit(this.templeDrumHz[moveIndex % this.templeDrumHz.length], 0, 0.14, 0.58);
-      if (newlySeated) this.playChoirNote(440.0, 0.02, 0.46, 0.7);
+      const hz = scaleNote('desert', deg);
+      this.playOudPluck(hz, 0, 0.24, 0.9);
+      this.playDrumHit(scaleNote('temple', deg), 0, 0.14, 0.55);
+      if (newlySeated) this.playChoirNote(440.0, 0.02, 0.46, 0.72); // A4 (in D Dorian & E minor)
       return;
     }
 
     if (hasIce && hasMines) {
-      const hz = this.minesHz[moveIndex % this.minesHz.length];
-      this.playMinesPluck(hz, 0, 0.22, 0.85);
-      this.tone(hz * 4, 0, 0.05, 0.018, 'sine', 0.003);
-      if (newlySeated) this.playIceNote(hz * 2, 0.025, 0.28, 0.65);
+      const hz = scaleNote('mines', deg);
+      this.playMinesPluck(hz, 0, 0.22, 0.86);
+      this.tone(hz * 4, 0, 0.05, 0.02, 'sine', 0.003);
+      if (newlySeated) this.playIceNote(scaleNote('mines', deg + 2) * 2, 0.025, 0.28, 0.68);
       return;
     }
+
     if (hasIce && hasSwamp) {
-      const hz = this.swampHz[moveIndex % this.swampHz.length];
-      this.playSwampWood(hz, 0, 0.22, 0.85);
-      this.tone(hz * 4, 0, 0.05, 0.018, 'sine', 0.003);
-      if (newlySeated) this.playIceNote(hz * 2, 0.025, 0.28, 0.65);
+      const hz = scaleNote('swamp', deg);
+      this.playSwampWood(hz, 0, 0.23, 0.9);
+      this.tone(hz * 4, 0, 0.05, 0.02, 'sine', 0.003);
+      if (newlySeated) this.playIceNote(scaleNote('swamp', deg + 2) * 2, 0.025, 0.28, 0.68);
       return;
     }
 
     if (hasIce && hasTide) {
-      const hz = this.tideHz[moveIndex % this.tideHz.length];
-      this.playSteelPan(hz, 0, 0.28, 0.85);
-      this.playIceNote(hz * 2, 0.01, 0.2, 0.45);
-      if (newlySeated) this.playSteelPan(hz * 1.5, 0.03, 0.34, 0.75);
+      const hz = scaleNote('tidepool', deg);
+      this.playSteelPan(hz, 0, 0.28, 0.86);
+      this.playIceNote(hz * 2, 0.01, 0.2, 0.46);
+      if (newlySeated) this.playSteelPan(scaleNote('tidepool', deg + 2), 0.03, 0.34, 0.78);
       return;
     }
+
     if (hasIce && hasForest) {
-      const hz = this.iceHz[moveIndex % this.iceHz.length];
+      const hz = scaleNote('ice', deg);
       this.tone(hz * 3, 0, 0.05, 0.02, 'sine', 0.003);
       this.playFluteNote(hz, 0, 0.23, 0.9);
       if (newlySeated) {
-        this.playIceNote(hz * 1.5, 0.025, 0.28, 0.55);
-        this.playViolinNote(hz * 0.75, 0.03, 0.38, 0.8);
+        this.playIceNote(scaleNote('ice', deg + 2), 0.025, 0.28, 0.58);
+        this.playViolinNote(scaleNote('ice', deg - 2), 0.03, 0.38, 0.8);
       }
       return;
     }
 
     if (hasIce && hasTemple) {
-      const hz = this.iceHz[moveIndex % this.iceHz.length];
-      this.playIceNote(hz, 0, 0.22, 0.82);
-      this.playDrumHit(this.templeDrumHz[moveIndex % this.templeDrumHz.length], 0, 0.13, 0.55);
+      const hz = scaleNote('ice', deg);
+      this.playIceNote(hz, 0, 0.22, 0.84);
+      this.playDrumHit(scaleNote('temple', deg), 0, 0.13, 0.55);
       if (newlySeated) {
-        this.playChoirNote(523.25, 0.02, 0.42, 0.7);
+        this.playChoirNote(523.25, 0.02, 0.42, 0.72); // C5 (in C major & E Phrygian)
       }
       return;
     }
 
     if (hasIce && hasDesert) {
-      const hz = this.desertHz[moveIndex % this.desertHz.length];
-      this.playOudPluck(hz, 0, 0.24, 0.85);
-      this.tone(hz * 4, 0, 0.05, 0.018, 'sine', 0.003);
+      const hz = scaleNote('desert', deg);
+      this.playOudPluck(hz, 0, 0.24, 0.88);
+      this.tone(hz * 4, 0, 0.05, 0.02, 'sine', 0.003);
       if (newlySeated) {
-        this.playIceNote(hz * 1.5, 0.025, 0.28, 0.65);
+        this.playIceNote(scaleNote('desert', deg + 2) * 2, 0.025, 0.28, 0.65);
       }
       return;
     }
 
-    // Single biomes
+    // Single biomes (all newly-seated harmonies stay strictly diatonic via scaleNote)
     if (hasIce) {
-      const hz = this.iceHz[moveIndex % this.iceHz.length];
+      const hz = scaleNote('ice', deg);
       this.playIceNote(hz, 0, 0.24, 0.95);
       if (newlySeated) {
-        this.playIceNote(hz * 1.5, 0.035, 0.28, 0.65);
+        this.playIceNote(scaleNote('ice', deg + 2), 0.035, 0.28, 0.68);
       }
       return;
     }
 
     if (hasForest) {
-      const hz = this.forestHz[moveIndex % this.forestHz.length];
+      const hz = scaleNote('forest', deg);
       this.playFluteNote(hz, 0, 0.22, 1.0);
       if (newlySeated) {
-        this.playViolinNote(hz * 0.75, 0.02, 0.36, 0.9);
+        this.playViolinNote(scaleNote('forest', deg - 2), 0.02, 0.36, 0.9);
       }
       return;
     }
 
     if (hasTemple) {
-      const hz = this.templeDrumHz[moveIndex % this.templeDrumHz.length];
+      const hz = scaleNote('temple', deg);
       this.playDrumHit(hz, 0, 0.16, 0.95);
       if (newlySeated) {
-        this.playChoirNote(329.63, 0.02, 0.45, 0.85);
-        this.playChoirNote(493.88, 0.03, 0.45, 0.6);
+        this.playChoirNote(329.63, 0.02, 0.45, 0.85); // E4
+        this.playChoirNote(493.88, 0.03, 0.45, 0.62); // B4
       }
       return;
     }
 
     if (hasDesert) {
-      const hz = this.desertHz[moveIndex % this.desertHz.length];
+      const hz = scaleNote('desert', deg);
       this.playOudPluck(hz, 0, 0.26, 1.0);
-      this.noiseBurst(0, 0.022, 1400, 1.5, 0.015);
+      this.noiseBurst(0, 0.022, 1400, 1.5, 0.016);
       if (newlySeated) {
-        this.playOudPluck(hz * 1.5, 0.03, 0.3, 0.75);
+        this.playOudPluck(scaleNote('desert', deg + 2), 0.03, 0.3, 0.78);
       }
       return;
     }
 
     if (hasSwamp) {
-      const hz = this.swampHz[moveIndex % this.swampHz.length];
-      this.playSwampWood(hz, 0, 0.22, 1.0);
+      const hz = scaleNote('swamp', deg);
+      this.playSwampWood(hz, 0, 0.23, 1.0);
       if (newlySeated) {
-        this.playSwampWood(hz * 1.5, 0.03, 0.26, 0.75);
+        this.playSwampWood(scaleNote('swamp', deg + 2), 0.03, 0.27, 0.8);
       }
       return;
     }
 
     if (hasTide) {
-      const hz = this.tideHz[moveIndex % this.tideHz.length];
+      const hz = scaleNote('tidepool', deg);
       this.playSteelPan(hz, 0, 0.3, 1.0);
       if (newlySeated) {
-        this.playSteelPan(hz * 1.5, 0.03, 0.35, 0.75);
+        this.playSteelPan(scaleNote('tidepool', deg + 2), 0.03, 0.35, 0.78);
       }
       return;
     }
 
     if (hasMines) {
-      const hz = this.minesHz[moveIndex % this.minesHz.length];
+      const hz = scaleNote('mines', deg);
       this.playMinesPluck(hz, 0, 0.24, 1.0);
-      if (newlySeated) this.playMinesPluck(hz * 1.5, 0.03, 0.28, 0.75);
+      if (newlySeated) this.playMinesPluck(scaleNote('mines', deg + 2), 0.03, 0.28, 0.8);
       return;
     }
 
-    // Caves: warm A-minor marimba
-    const hz = this.cavesHz[moveIndex % this.cavesHz.length];
-    this.tone(hz, 0, 0.16, 0.09, 'sine');
-    this.tone(hz * 2, 0, 0.09, 0.025, 'triangle');
+    // Caves: warm A-minor acoustic marimba
+    const hz = scaleNote('caves', deg);
+    this.playMarimbaNote(hz, 0, 0.18, 1.0);
     if (newlySeated) {
-      this.tone(hz * 1.5, 0.03, 0.14, 0.045, 'sine');
+      this.playMarimbaNote(scaleNote('caves', deg + 2), 0.03, 0.16, 0.65);
     }
   }
 
-  /** Temple: Crisp crumbling brick crack + deep temple drum boom */
+  /** Temple: Crisp crumbling brick crack + mid-range crunch + temple drum boom */
   playShatter(): void {
-    this.playDrumHit(105, 0, 0.24, 1.2);
-    this.noiseBurst(0, 0.09, 1800, 1.2, 0.075, 'bandpass');
-    this.noiseBurst(0.025, 0.11, 3200, 1.8, 0.045, 'highpass');
+    this.playDrumHit(123.47, 0, 0.22, 1.15); // B2 -> phone-audible 2x body
+    this.tone(420, 0, 0.055, 0.055, 'triangle', 0.003);
+    this.noiseBurst(0, 0.09, 1650, 1.2, 0.085, 'bandpass');
+    this.noiseBurst(0.022, 0.11, 3100, 1.8, 0.05, 'highpass');
   }
 
   /** Swamp: Gentle liquid water-drop plop when a lily pad sinks */
@@ -514,67 +632,85 @@ class SoundEngine {
     const gain = ctx.createGain();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(520, now);
-    osc.frequency.exponentialRampToValueAtTime(210, now + 0.09);
+    osc.frequency.exponentialRampToValueAtTime(220, now + 0.09);
     osc.frequency.exponentialRampToValueAtTime(440, now + 0.15);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.09, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.105, now + 0.01);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.17);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.outputNode(ctx));
     osc.start(now);
     osc.stop(now + 0.19);
-    this.noiseBurst(0.01, 0.06, 1100, 2.5, 0.025, 'bandpass');
+    this.noiseBurst(0.01, 0.06, 1100, 2.5, 0.03, 'bandpass');
   }
 
-  /** Tide Pool: Soft rippling water drift shimmer */
-  playDrift(): void {
-    this.noiseBurst(0, 0.12, 1600, 2.2, 0.024, 'bandpass');
-    this.playSteelPan(698.46, 0.015, 0.18, 0.52);
+  /** Tide Pool: Key-aware soft rippling water drift shimmer */
+  playDrift(biomes: Biome | Biome[] = 'tidepool'): void {
+    const primary = resolvePrimaryAudioBiome(biomes);
+    const period = BIOME_OCTAVE_SCALES[primary].length;
+    let chimeHz = scaleNote(primary, period);
+    // Keep the water shimmer in a bright upper-mid register (~550-950 Hz)
+    while (chimeHz < 520) chimeHz *= 2;
+    while (chimeHz > 1050) chimeHz *= 0.5;
+    this.noiseBurst(0, 0.12, 1600, 2.2, 0.028, 'bandpass');
+    this.playSteelPan(chimeHz, 0.015, 0.18, 0.58);
   }
 
-  /** Mines: Heavy grinding stone shove thud */
+  /** Mines: Heavy stone shove with phone-audible mid scrape & rock knock */
   playBoulderPush(): void {
-    this.playDrumHit(92, 0, 0.17, 0.82);
-    this.noiseBurst(0, 0.09, 650, 1.3, 0.045, 'bandpass');
+    this.playDrumHit(110, 0, 0.16, 0.88);
+    this.tone(280, 0, 0.075, 0.048, 'triangle', 0.004);
+    this.noiseBurst(0, 0.095, 780, 1.3, 0.06, 'bandpass');
   }
 
   playBlocked(biomes: Biome | Biome[] = 'caves'): void {
     const list = this.normalizeBiomes(biomes);
     if (list.includes('temple') || list.includes('mines')) {
-      this.playDrumHit(82, 0, 0.11, 0.65);
+      this.playDrumHit(98, 0, 0.11, 0.72);
     } else if (list.includes('desert')) {
-      this.playDrumHit(140, 0, 0.08, 0.5);
+      this.playDrumHit(146.83, 0, 0.09, 0.6);
     } else if (list.includes('forest')) {
-      this.tone(196, 0, 0.09, 0.055, 'triangle');
+      this.tone(196, 0, 0.09, 0.065, 'triangle', 0.004);
+      this.tone(392, 0, 0.04, 0.022, 'sine', 0.003);
     } else if (list.includes('swamp')) {
-      this.playSwampWood(164.81, 0, 0.1, 0.6);
+      this.playSwampWood(164.81, 0, 0.1, 0.72);
     } else if (list.includes('tidepool')) {
-      this.tone(220, 0, 0.09, 0.055, 'sine');
+      this.tone(220, 0, 0.09, 0.065, 'sine', 0.004);
+      this.tone(440, 0, 0.04, 0.02, 'triangle', 0.003);
     } else {
-      this.tone(145, 0, 0.09, 0.07, 'triangle');
+      // Caves / Ice: warm thump + subtle mid knock so it reads on phone speakers
+      this.tone(146.83, 0, 0.09, 0.075, 'triangle', 0.004);
+      this.tone(293.66, 0, 0.045, 0.028, 'triangle', 0.003);
+      this.noiseBurst(0, 0.018, 560, 1.8, 0.022);
     }
   }
 
   playUndo(biomes: Biome | Biome[] = 'caves'): void {
     const list = this.normalizeBiomes(biomes);
     if (list.includes('temple')) {
-      this.playDrumHit(110, 0, 0.1, 0.55);
+      this.playDrumHit(164.81, 0, 0.1, 0.6);
     } else if (list.includes('forest')) {
-      this.playFluteNote(392, 0, 0.13, 0.6);
+      this.playFluteNote(392, 0, 0.13, 0.65);
     } else if (list.includes('desert')) {
-      this.playOudPluck(293.66, 0, 0.15, 0.6);
+      this.playOudPluck(293.66, 0, 0.15, 0.65);
     } else if (list.includes('swamp')) {
-      this.playSwampWood(293.66, 0, 0.13, 0.6);
+      this.playSwampWood(293.66, 0, 0.13, 0.68);
     } else if (list.includes('tidepool')) {
-      this.playSteelPan(392, 0, 0.15, 0.55);
+      this.playSteelPan(392, 0, 0.15, 0.6);
     } else if (list.includes('mines')) {
-      this.playMinesPluck(196, 0, 0.13, 0.6);
+      this.playMinesPluck(196, 0, 0.13, 0.65);
     } else {
-      this.tone(329.63, 0, 0.1, 0.055, 'sine');
+      this.playMarimbaNote(329.63, 0, 0.11, 0.65);
     }
   }
 
-  playWin(isPerfect: boolean, biomes: Biome | Biome[] = 'caves'): void {
+  /**
+   * Audible 3-level win ladder with optional resolution pickup from the final move:
+   * - stars1 / stars2: warm 3-note triad resolution
+   * - stars3: fuller 4-note octave arpeggio
+   * - trophies: 5-note celebratory climax with Picardy major lift on minor/modal biomes
+   */
+  playWin(tier: RewardTier, biomes: Biome | Biome[] = 'caves', lastMoveIndex?: number): void {
     const list = this.normalizeBiomes(biomes);
     const hasIce = list.includes('ice');
     const hasForest = list.includes('forest');
@@ -584,147 +720,255 @@ class SoundEngine {
     const hasTide = list.includes('tidepool');
     const hasMines = list.includes('mines');
 
+    const isPerfect = tier === 'trophies';
+    const isNear = tier === 'stars3';
+    // Lift win jingles cleanly above move loudness (~4-5 dB), guarded by master limiter
+    const winBoost = isPerfect ? 1.32 : isNear ? 1.2 : 1.1;
+
+    // Gentle pickup note from the last move's scale degree so the win resolves the phrase
+    let baseDelay = 0;
+    if (lastMoveIndex !== undefined && lastMoveIndex >= 0) {
+      const primary = resolvePrimaryAudioBiome(list);
+      const deg = moveDegree(lastMoveIndex);
+      if (deg !== 0) {
+        const pickupHz = scaleNote(primary, deg);
+        if (primary === 'temple') {
+          this.playDrumHit(pickupHz, 0, 0.11, 0.62);
+        } else if (primary === 'forest') {
+          this.playFluteNote(pickupHz, 0, 0.14, 0.62);
+        } else if (primary === 'desert') {
+          this.playOudPluck(pickupHz, 0, 0.16, 0.65);
+        } else if (primary === 'swamp') {
+          this.playSwampWood(pickupHz, 0, 0.14, 0.65);
+        } else if (primary === 'tidepool') {
+          this.playSteelPan(pickupHz, 0, 0.16, 0.62);
+        } else if (primary === 'mines') {
+          this.playMinesPluck(pickupHz, 0, 0.15, 0.65);
+        } else if (primary === 'ice') {
+          this.playIceNote(pickupHz, 0, 0.15, 0.62);
+        } else {
+          this.playMarimbaNote(pickupHz, 0, 0.13, 0.65);
+        }
+        baseDelay = 0.055;
+      }
+    }
+
+    const pickTier = <T>(basic: T[], near: T[], perfect: T[]): T[] =>
+      isPerfect ? perfect : isNear ? near : basic;
+
     if (hasForest && hasTemple) {
-      this.playDrumHit(110, 0, 0.2, 0.9);
-      this.playDrumHit(146.83, 0.09, 0.22, 0.95);
-      this.playViolinNote(392.0, 0.04, 0.9, 0.8);
-      [293.66, 392.0, 493.88].forEach((hz, i) => this.playChoirNote(hz, 0.08 + i * 0.04, 0.95, 0.72));
-      const flute = isPerfect ? [493.88, 587.33, 783.99, 987.77] : [493.88, 587.33, 783.99];
-      flute.forEach((hz, i) => this.playFluteNote(hz, i * 0.08, 0.34, 0.9));
+      this.playDrumHit(164.81, baseDelay, 0.2, 0.92 * winBoost); // E3
+      this.playDrumHit(246.94, baseDelay + 0.09, 0.22, 0.96 * winBoost); // B3
+      this.playViolinNote(392.0, baseDelay + 0.04, 0.9, 0.85 * winBoost);
+      [293.66, 392.0, 493.88].forEach((hz, i) =>
+        this.playChoirNote(hz, baseDelay + 0.08 + i * 0.04, 0.95, 0.78 * winBoost)
+      );
+      const flute = pickTier([392.0, 493.88, 587.33], [392.0, 493.88, 587.33, 783.99], [392.0, 493.88, 587.33, 783.99, 987.77]);
+      flute.forEach((hz, i) => this.playFluteNote(hz, baseDelay + i * 0.075, 0.36, 0.95 * winBoost));
       return;
     }
 
     if (hasMines && hasTide) {
-      const notes = isPerfect ? [196.0, 261.63, 293.66, 392.0, 523.25] : [196.0, 261.63, 293.66, 392.0];
+      const notes = pickTier(
+        [196.0, 233.08, 293.66],
+        [196.0, 233.08, 293.66, 392.0],
+        [196.0, 246.94, 293.66, 392.0, 493.88] // Picardy G major lift on trophies
+      );
       notes.forEach((hz, i) => {
-        this.playMinesPluck(hz, i * 0.07, 0.36, 0.85);
-        this.playSteelPan(hz * 2, i * 0.07 + 0.02, 0.4, 0.65);
+        this.playMinesPluck(hz, baseDelay + i * 0.07, 0.38, 0.88 * winBoost);
+        this.playSteelPan(hz * 2, baseDelay + i * 0.07 + 0.02, 0.42, 0.7 * winBoost);
       });
       return;
     }
 
     if (hasDesert && hasTemple) {
-      this.playDrumHit(110, 0, 0.2, 0.9);
-      this.playDrumHit(146.83, 0.09, 0.22, 0.95);
-      [293.66, 440.0, 587.33].forEach((hz, i) => this.playChoirNote(hz, 0.08 + i * 0.04, 0.95, 0.78));
-      const oud = isPerfect ? [293.66, 349.23, 440.0, 587.33] : [293.66, 349.23, 440.0];
-      oud.forEach((hz, i) => this.playOudPluck(hz, i * 0.07, 0.42, 0.9));
+      this.playDrumHit(146.83, baseDelay, 0.2, 0.92 * winBoost); // D3
+      this.playDrumHit(220.0, baseDelay + 0.09, 0.22, 0.96 * winBoost); // A3
+      const choir = isPerfect ? [293.66, 369.99, 440.0, 587.33] : [293.66, 349.23, 440.0];
+      choir.forEach((hz, i) => this.playChoirNote(hz, baseDelay + 0.08 + i * 0.04, 0.95, 0.82 * winBoost));
+      const oud = pickTier(
+        [293.66, 349.23, 440.0],
+        [293.66, 349.23, 440.0, 587.33],
+        [293.66, 369.99, 440.0, 587.33, 739.99] // Picardy D major lift
+      );
+      oud.forEach((hz, i) => this.playOudPluck(hz, baseDelay + i * 0.07, 0.44, 0.95 * winBoost));
       return;
     }
 
     if (hasIce && hasMines) {
-      const notes = isPerfect ? [196.0, 261.63, 293.66, 392.0, 523.25] : [196.0, 261.63, 293.66, 392.0];
+      const notes = pickTier(
+        [196.0, 233.08, 293.66],
+        [196.0, 233.08, 293.66, 392.0],
+        [196.0, 246.94, 293.66, 392.0, 493.88]
+      );
       notes.forEach((hz, i) => {
-        this.playMinesPluck(hz, i * 0.07, 0.36, 0.85);
-        this.playIceNote(hz * 2, i * 0.07 + 0.02, 0.32, 0.55);
+        this.playMinesPluck(hz, baseDelay + i * 0.07, 0.38, 0.88 * winBoost);
+        this.playIceNote(hz * 2, baseDelay + i * 0.07 + 0.02, 0.34, 0.62 * winBoost);
       });
       return;
     }
 
     if (hasIce && hasSwamp) {
-      const notes = isPerfect ? [329.63, 392.0, 493.88, 659.25, 783.99] : [329.63, 392.0, 493.88, 659.25];
+      const notes = pickTier(
+        [329.63, 392.0, 493.88],
+        [329.63, 392.0, 493.88, 659.25],
+        [329.63, 415.3, 493.88, 659.25, 830.61] // Picardy E major lift
+      );
       notes.forEach((hz, i) => {
-        this.playSwampWood(hz, i * 0.07, 0.36, 0.85);
-        this.playIceNote(hz * 2, i * 0.07 + 0.02, 0.34, 0.55);
+        this.playSwampWood(hz, baseDelay + i * 0.07, 0.38, 0.92 * winBoost);
+        this.playIceNote(hz * 2, baseDelay + i * 0.07 + 0.02, 0.34, 0.6 * winBoost);
       });
       return;
     }
 
     if (hasIce && hasTide) {
-      const notes = isPerfect ? [349.23, 440.0, 523.25, 698.46, 880.0] : [349.23, 440.0, 523.25, 698.46];
+      const notes = pickTier(
+        [349.23, 440.0, 523.25],
+        [349.23, 440.0, 523.25, 698.46],
+        [349.23, 440.0, 523.25, 698.46, 880.0]
+      );
       notes.forEach((hz, i) => {
-        this.playSteelPan(hz, i * 0.068, 0.44, 0.85);
-        this.playIceNote(hz * 2, i * 0.068 + 0.02, 0.32, 0.5);
+        this.playSteelPan(hz, baseDelay + i * 0.068, 0.44, 0.9 * winBoost);
+        this.playIceNote(hz * 2, baseDelay + i * 0.068 + 0.02, 0.34, 0.56 * winBoost);
       });
       return;
     }
 
     if (hasIce && hasForest) {
-      this.playViolinNote(523.25, 0.02, 0.9, 0.85);
-      this.playViolinNote(783.99, 0.06, 0.9, 0.75);
-      const notes = isPerfect ? [523.25, 659.25, 783.99, 1046.5, 1318.51] : [523.25, 659.25, 783.99, 1046.5];
+      this.playViolinNote(523.25, baseDelay + 0.02, 0.9, 0.88 * winBoost);
+      if (isNear || isPerfect) this.playViolinNote(783.99, baseDelay + 0.06, 0.9, 0.78 * winBoost);
+      const notes = pickTier(
+        [523.25, 659.25, 783.99],
+        [523.25, 659.25, 783.99, 1046.5],
+        [523.25, 659.25, 783.99, 1046.5, 1318.51]
+      );
       notes.forEach((hz, i) => {
-        this.playIceNote(hz, i * 0.07, 0.42, 0.82);
-        if (i >= 1) this.playFluteNote(hz, i * 0.07 + 0.02, 0.32, 0.65);
+        this.playIceNote(hz, baseDelay + i * 0.07, 0.44, 0.88 * winBoost);
+        if (i >= 1) this.playFluteNote(hz, baseDelay + i * 0.07 + 0.02, 0.34, 0.7 * winBoost);
       });
       return;
     }
 
     if (hasIce && hasTemple) {
-      this.playDrumHit(110, 0, 0.2, 0.9);
-      this.playDrumHit(146.83, 0.09, 0.24, 1.0);
-      const notes = isPerfect ? [523.25, 659.25, 783.99, 1046.5] : [523.25, 659.25, 783.99];
-      notes.forEach((hz, i) => this.playIceNote(hz, i * 0.07, 0.42, 0.85));
-      [261.63, 392.0, 523.25].forEach((hz, i) => this.playChoirNote(hz, 0.08 + i * 0.04, 0.95, 0.8));
+      this.playDrumHit(164.81, baseDelay, 0.2, 0.92 * winBoost);
+      this.playDrumHit(246.94, baseDelay + 0.09, 0.24, 0.98 * winBoost);
+      const notes = pickTier(
+        [523.25, 659.25, 783.99],
+        [523.25, 659.25, 783.99, 1046.5],
+        [523.25, 659.25, 783.99, 1046.5, 1318.51]
+      );
+      notes.forEach((hz, i) => this.playIceNote(hz, baseDelay + i * 0.07, 0.44, 0.9 * winBoost));
+      [261.63, 392.0, 523.25].forEach((hz, i) =>
+        this.playChoirNote(hz, baseDelay + 0.08 + i * 0.04, 0.95, 0.84 * winBoost)
+      );
       return;
     }
 
     if (hasIce && hasDesert) {
-      const notes = isPerfect ? [293.66, 349.23, 440.0, 587.33, 659.25] : [293.66, 349.23, 440.0, 587.33];
+      const notes = pickTier(
+        [293.66, 349.23, 440.0],
+        [293.66, 349.23, 440.0, 587.33],
+        [293.66, 369.99, 440.0, 587.33, 739.99]
+      );
       notes.forEach((hz, i) => {
-        this.playOudPluck(hz, i * 0.07, 0.42, 0.9);
-        this.playIceNote(hz * 2, i * 0.07 + 0.02, 0.36, 0.55);
+        this.playOudPluck(hz, baseDelay + i * 0.07, 0.44, 0.92 * winBoost);
+        this.playIceNote(hz * 2, baseDelay + i * 0.07 + 0.02, 0.36, 0.6 * winBoost);
       });
       return;
     }
 
+    // Single-biome win cadences
     if (hasIce) {
-      const notes = isPerfect ? [523.25, 659.25, 783.99, 1046.5, 1318.51] : [523.25, 659.25, 783.99, 1046.5];
-      notes.forEach((hz, i) => this.playIceNote(hz, i * 0.065, 0.44, isPerfect ? 1.05 : 0.9));
+      const notes = pickTier(
+        [523.25, 659.25, 783.99],
+        [523.25, 659.25, 783.99, 1046.5],
+        [523.25, 659.25, 783.99, 1046.5, 1318.51]
+      );
+      notes.forEach((hz, i) => this.playIceNote(hz, baseDelay + i * 0.065, 0.46, winBoost));
       return;
     }
 
     if (hasForest) {
-      this.playViolinNote(392.0, 0.02, 0.85, 0.95);
-      this.playViolinNote(587.33, 0.06, 0.85, 0.85);
-      if (isPerfect) this.playViolinNote(783.99, 0.1, 0.9, 0.75);
-      const fluteNotes = isPerfect ? [493.88, 587.33, 783.99, 987.77] : [493.88, 587.33, 783.99];
-      fluteNotes.forEach((hz, i) => this.playFluteNote(hz, i * 0.08, 0.36, 0.95));
+      this.playViolinNote(392.0, baseDelay + 0.02, 0.88, 0.95 * winBoost);
+      if (isNear || isPerfect) this.playViolinNote(587.33, baseDelay + 0.06, 0.88, 0.85 * winBoost);
+      if (isPerfect) this.playViolinNote(783.99, baseDelay + 0.1, 0.95, 0.78 * winBoost);
+      const fluteNotes = pickTier(
+        [392.0, 493.88, 587.33],
+        [392.0, 493.88, 587.33, 783.99],
+        [392.0, 493.88, 587.33, 783.99, 987.77]
+      );
+      fluteNotes.forEach((hz, i) => this.playFluteNote(hz, baseDelay + i * 0.075, 0.38, winBoost));
       return;
     }
 
     if (hasTemple) {
-      this.playDrumHit(110, 0, 0.2, 1.0);
-      this.playDrumHit(146.83, 0.08, 0.22, 1.05);
-      this.playDrumHit(98.0, 0.16, 0.32, 1.25);
+      // Drums tuned to E minor (E3 - B3 - E3) to match the cathedral choir
+      this.playDrumHit(164.81, baseDelay, 0.2, 0.98 * winBoost);
+      this.playDrumHit(246.94, baseDelay + 0.08, 0.22, 1.02 * winBoost);
+      this.playDrumHit(164.81, baseDelay + 0.16, 0.3, 1.15 * winBoost);
 
-      const chord = isPerfect ? [164.81, 246.94, 329.63, 415.3, 659.25] : [164.81, 246.94, 329.63, 392.0];
-      chord.forEach((hz, i) => this.playChoirNote(hz, 0.08 + i * 0.04, isPerfect ? 1.15 : 0.95, 0.95));
+      const chord = pickTier(
+        [164.81, 246.94, 329.63], // E minor power/open
+        [164.81, 246.94, 329.63, 392.0], // E minor full
+        [164.81, 246.94, 329.63, 415.3, 659.25] // Picardy E major resolution
+      );
+      chord.forEach((hz, i) =>
+        this.playChoirNote(hz, baseDelay + 0.08 + i * 0.04, isPerfect ? 1.15 : 0.95, winBoost)
+      );
       return;
     }
 
     if (hasDesert) {
-      const notes = isPerfect ? [293.66, 349.23, 440.0, 523.25, 587.33] : [293.66, 349.23, 440.0, 587.33];
-      notes.forEach((hz, i) => this.playOudPluck(hz, i * 0.07, 0.46, isPerfect ? 1.05 : 0.92));
-      this.playDrumHit(146.83, 0, 0.15, 0.7);
-      this.playDrumHit(196.0, 0.14, 0.18, 0.75);
+      const notes = pickTier(
+        [293.66, 349.23, 440.0],
+        [293.66, 349.23, 440.0, 587.33],
+        [293.66, 369.99, 440.0, 587.33, 739.99] // Picardy D major lift
+      );
+      notes.forEach((hz, i) => this.playOudPluck(hz, baseDelay + i * 0.07, 0.48, winBoost));
+      this.playDrumHit(146.83, baseDelay, 0.15, 0.72 * winBoost); // D3
+      this.playDrumHit(220.0, baseDelay + 0.14, 0.18, 0.78 * winBoost); // A3
       return;
     }
 
     if (hasSwamp) {
-      const notes = isPerfect ? [246.94, 329.63, 392.0, 493.88, 659.25] : [246.94, 329.63, 392.0, 493.88];
-      notes.forEach((hz, i) => this.playSwampWood(hz, i * 0.075, 0.4, isPerfect ? 1.05 : 0.92));
+      const notes = pickTier(
+        [329.63, 392.0, 493.88],
+        [329.63, 392.0, 493.88, 659.25],
+        [329.63, 415.3, 493.88, 659.25, 830.61] // Picardy E major lift
+      );
+      notes.forEach((hz, i) => this.playSwampWood(hz, baseDelay + i * 0.072, 0.42, winBoost));
       return;
     }
 
     if (hasTide) {
-      const notes = isPerfect ? [349.23, 440.0, 523.25, 698.46, 880.0] : [349.23, 440.0, 523.25, 698.46];
-      notes.forEach((hz, i) => this.playSteelPan(hz, i * 0.07, 0.48, isPerfect ? 1.05 : 0.92));
-      this.noiseBurst(0.02, 0.18, 1500, 2.0, 0.018, 'bandpass');
+      const notes = pickTier(
+        [349.23, 440.0, 523.25],
+        [349.23, 440.0, 523.25, 698.46],
+        [349.23, 440.0, 523.25, 698.46, 880.0]
+      );
+      notes.forEach((hz, i) => this.playSteelPan(hz, baseDelay + i * 0.07, 0.5, winBoost));
+      this.noiseBurst(baseDelay + 0.02, 0.18, 1500, 2.0, 0.022 * winBoost, 'bandpass');
       return;
     }
 
     if (hasMines) {
-      const notes = isPerfect ? [196.0, 261.63, 293.66, 392.0, 523.25] : [196.0, 261.63, 293.66, 392.0];
-      notes.forEach((hz, i) => this.playMinesPluck(hz, i * 0.075, 0.42, isPerfect ? 1.05 : 0.92));
+      const notes = pickTier(
+        [196.0, 233.08, 293.66],
+        [196.0, 233.08, 293.66, 392.0],
+        [196.0, 246.94, 293.66, 392.0, 493.88] // Picardy G major lift
+      );
+      notes.forEach((hz, i) => this.playMinesPluck(hz, baseDelay + i * 0.072, 0.44, winBoost));
       return;
     }
 
-    // Caves marimba win arpeggio
-    const notes = isPerfect ? [440, 523.25, 659.25, 880, 1046.5] : [440, 523.25, 659.25, 880];
+    // Caves marimba win arpeggio (A minor -> Picardy A major sparkle on trophies)
+    const notes = pickTier(
+      [440.0, 523.25, 659.25],
+      [440.0, 523.25, 659.25, 880.0],
+      [440.0, 554.37, 659.25, 880.0, 1108.73]
+    );
     notes.forEach((hz, i) => {
-      this.tone(hz, i * 0.065, 0.36, isPerfect ? 0.1 : 0.08, 'sine');
-      this.tone(hz * 2, i * 0.065, 0.18, 0.02, 'triangle');
+      this.playMarimbaNote(hz, baseDelay + i * 0.065, 0.42, winBoost);
     });
   }
 }

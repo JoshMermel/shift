@@ -624,7 +624,7 @@ class ShiftApp {
     this.solvedThisRun = true;
     this.lastWinTier = tier;
     this.lastWinNewBest = isNewBest;
-    sound.playWin(tier === 'trophies', biomes);
+    sound.playWin(tier, biomes, Math.max(0, this.historyIndex - 2));
     haptics.win(tier === 'trophies');
     this.updatePlayHud();
     this.clearWinTimer();
@@ -658,7 +658,7 @@ class ShiftApp {
       if (outcome.midPawns && outcome.driftedIds && outcome.driftedIds.length > 0) {
         this.boardView?.updatePawns(outcome.midPawns, outcome.blockedIds, dir, outcome.maxSlideCells);
         if (outcome.midBoulders) this.boardView?.updateBoulders(outcome.midBoulders);
-        sound.playDrift();
+        sound.playDrift(ctx.biomes);
         haptics.blocked();
         const beatMs = ctx.mode === 'ice' ? Math.min(185, 100 + outcome.maxSlideCells * 20) : 120;
         this.driftTimer = window.setTimeout(() => {
@@ -693,7 +693,7 @@ class ShiftApp {
         this.boardView?.updatePawns(outcome.nextPawns, [], null, 1);
         if (outcome.nextBoulders) this.boardView?.updateBoulders(outcome.nextBoulders);
         if (!outcome.solved) {
-          sound.playDrift();
+          sound.playDrift(ctx.biomes);
           if (outcome.newlySeatedIds.length > 0) haptics.seated();
         }
       }, beatMs);

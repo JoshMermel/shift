@@ -167,7 +167,7 @@ describe('Site assets, metadata, accessibility & zero-external-network checks', 
     expect(modalsSrc).toContain('aria-pressed');
     expect(css).toContain('@media (prefers-reduced-motion: reduce)');
     expect(boardSrc).toContain('prefers-reduced-motion: reduce');
-    expect(audioSrc).toContain('bindGestureUnlock');
+    expect(audioSrc).toContain('bindLifecycleHandlers');
   });
 
   it('theme-color matches CSS --bg in both light and dark themes before and after hydration', () => {
