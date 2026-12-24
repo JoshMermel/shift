@@ -8,7 +8,7 @@ const DIR_DELTA: Record<Direction, [number, number]> = {
 };
 
 export type HintResult =
-  | { status: 'move'; dir: Direction }
+  | { status: 'move'; dir: Direction; dist: number }
   | { status: 'solved' }
   | { status: 'unsolvable' }
   | { status: 'unknown' };
@@ -739,20 +739,24 @@ function computeIceHint(level: LevelData, currentPawns: PawnState[], maxNodes: n
   const firstDir = new Map<number, Direction>();
   const visited = new Set<number>([startKey]);
   const queue: number[] = [startKey];
+  const depth: number[] = [0];
   let qh = 0;
 
   while (qh < queue.length && visited.size < maxNodes) {
-    const u = queue[qh++];
+    const u = queue[qh];
+    const ud = depth[qh];
+    qh++;
     unpack(u, uArr);
     const parentFirst = firstDir.get(u);
     for (const dir of ALL_DIRECTIONS) {
       const v = stepIcePacked(uArr, dir);
       if (v === u || visited.has(v)) continue;
       const fd = parentFirst ?? dir;
-      if ((v & coloredMask) === goalKey) return { status: 'move', dir: fd };
+      if ((v & coloredMask) === goalKey) return { status: 'move', dir: fd, dist: ud + 1 };
       visited.add(v);
       firstDir.set(v, fd);
       queue.push(v);
+      depth.push(ud + 1);
     }
   }
   return qh < queue.length ? { status: 'unknown' } : { status: 'unsolvable' };
@@ -924,9 +928,12 @@ function computeLinkedHint(
     const firstDir = new Map<number, Direction>();
     const visited = new Set<number>([startKey]);
     const queue: number[] = [startKey];
+    const depth: number[] = [0];
     let qh = 0;
     while (qh < queue.length && visited.size < maxNodes) {
-      const u = queue[qh++];
+      const u = queue[qh];
+      const ud = depth[qh];
+      qh++;
       unpackUnits(u, uAnchors);
       const pFirst = firstDir.get(u);
       for (const dir of ALL_DIRECTIONS) {
@@ -934,10 +941,11 @@ function computeLinkedHint(
         if (v === u || visited.has(v)) continue;
         const fd = pFirst ?? dir;
         unpackUnits(v, vAnchors);
-        if (isSolvedAnchors(vAnchors)) return { status: 'move', dir: fd };
+        if (isSolvedAnchors(vAnchors)) return { status: 'move', dir: fd, dist: ud + 1 };
         visited.add(v);
         firstDir.set(v, fd);
         queue.push(v);
+        depth.push(ud + 1);
       }
     }
     return qh < queue.length ? { status: 'unknown' } : { status: 'unsolvable' };
@@ -984,7 +992,7 @@ function computeLinkedHint(
       if (g + heuristic(uAnchors) > f) continue;
       if (isSolvedAnchors(uAnchors)) {
         const dir = firstDir.get(u);
-        return dir ? { status: 'move', dir } : { status: 'solved' };
+        return dir ? { status: 'move', dir, dist: g } : { status: 'solved' };
       }
       if (++expanded > maxNodes) return { status: 'unknown' };
       for (const dir of ALL_DIRECTIONS) {
@@ -1156,9 +1164,12 @@ function computeCrackedHint(
     const firstDir = new Map<number, Direction>();
     const visited = new Set<number>([startKey]);
     const queue: number[] = [startKey];
+    const depth: number[] = [0];
     let qh = 0;
     while (qh < queue.length && visited.size < maxNodes) {
-      const u = queue[qh++];
+      const u = queue[qh];
+      const ud = depth[qh];
+      qh++;
       unpackPos(u, uArr);
       const pFirst = firstDir.get(u);
       for (const dir of ALL_DIRECTIONS) {
@@ -1166,10 +1177,11 @@ function computeCrackedHint(
         if (v === u || visited.has(v)) continue;
         const fd = pFirst ?? dir;
         unpackPos(v, vArr);
-        if (isSolvedArr(vArr)) return { status: 'move', dir: fd };
+        if (isSolvedArr(vArr)) return { status: 'move', dir: fd, dist: ud + 1 };
         visited.add(v);
         firstDir.set(v, fd);
         queue.push(v);
+        depth.push(ud + 1);
       }
     }
     return qh < queue.length ? { status: 'unknown' } : { status: 'unsolvable' };
@@ -1195,7 +1207,7 @@ function computeCrackedHint(
       if (g + heuristic(uArr) > f) continue;
       if (isSolvedArr(uArr)) {
         const dir = firstDir.get(u);
-        return dir ? { status: 'move', dir } : { status: 'solved' };
+        return dir ? { status: 'move', dir, dist: g } : { status: 'solved' };
       }
       if (++expanded > maxNodes) return { status: 'unknown' };
       for (const dir of ALL_DIRECTIONS) {
@@ -1329,9 +1341,12 @@ function computePadsHint(
     const firstDir = new Map<number, Direction>();
     const visited = new Set<number>([startKey]);
     const queue: number[] = [startKey];
+    const depth: number[] = [0];
     let qh = 0;
     while (qh < queue.length && visited.size < maxNodes) {
-      const u = queue[qh++];
+      const u = queue[qh];
+      const ud = depth[qh];
+      qh++;
       unpackPos(u, uArr);
       const pFirst = firstDir.get(u);
       for (const dir of ALL_DIRECTIONS) {
@@ -1339,10 +1354,11 @@ function computePadsHint(
         if (v === u || visited.has(v)) continue;
         const fd = pFirst ?? dir;
         unpackPos(v, vArr);
-        if (isSolvedArr(vArr)) return { status: 'move', dir: fd };
+        if (isSolvedArr(vArr)) return { status: 'move', dir: fd, dist: ud + 1 };
         visited.add(v);
         firstDir.set(v, fd);
         queue.push(v);
+        depth.push(ud + 1);
       }
     }
     return qh < queue.length ? { status: 'unknown' } : { status: 'unsolvable' };
@@ -1368,7 +1384,7 @@ function computePadsHint(
       if (g + heuristic(uArr) > f) continue;
       if (isSolvedArr(uArr)) {
         const dir = firstDir.get(u);
-        return dir ? { status: 'move', dir } : { status: 'solved' };
+        return dir ? { status: 'move', dir, dist: g } : { status: 'solved' };
       }
       if (++expanded > maxNodes) return { status: 'unknown' };
       for (const dir of ALL_DIRECTIONS) {
@@ -1581,9 +1597,12 @@ function computeCurrentsHint(
   const firstDir = new Map<number, Direction>();
   const visited = new Set<number>([startKey]);
   const queue: number[] = [startKey];
+  const depth: number[] = [0];
   let qh = 0;
   while (qh < queue.length && visited.size < maxNodes) {
-    const u = queue[qh++];
+    const u = queue[qh];
+    const ud = depth[qh];
+    qh++;
     unpackPos(u, uArr);
     const pFirst = firstDir.get(u);
     for (const dir of ALL_DIRECTIONS) {
@@ -1591,10 +1610,11 @@ function computeCurrentsHint(
       if (v === u || visited.has(v)) continue;
       const fd = pFirst ?? dir;
       unpackPos(v, vArr);
-      if (isSolvedArr(vArr)) return { status: 'move', dir: fd };
+      if (isSolvedArr(vArr)) return { status: 'move', dir: fd, dist: ud + 1 };
       visited.add(v);
       firstDir.set(v, fd);
       queue.push(v);
+      depth.push(ud + 1);
     }
   }
   return qh < queue.length ? { status: 'unknown' } : { status: 'unsolvable' };
@@ -1712,9 +1732,12 @@ function computeBouldersHint(
     const firstDir = new Map<number, Direction>();
     const visited = new Set<number>([startKey]);
     const queue: number[] = [startKey];
+    const depth: number[] = [0];
     let qh = 0;
     while (qh < queue.length && visited.size < maxNodes) {
-      const u = queue[qh++];
+      const u = queue[qh];
+      const ud = depth[qh];
+      qh++;
       unpackPos(u, uArr);
       const pFirst = firstDir.get(u);
       for (const dir of ALL_DIRECTIONS) {
@@ -1722,10 +1745,11 @@ function computeBouldersHint(
         if (v === u || visited.has(v)) continue;
         const fd = pFirst ?? dir;
         unpackPos(v, vArr);
-        if (isSolvedArr(vArr)) return { status: 'move', dir: fd };
+        if (isSolvedArr(vArr)) return { status: 'move', dir: fd, dist: ud + 1 };
         visited.add(v);
         firstDir.set(v, fd);
         queue.push(v);
+        depth.push(ud + 1);
       }
     }
     return qh < queue.length ? { status: 'unknown' } : { status: 'unsolvable' };
@@ -1751,7 +1775,7 @@ function computeBouldersHint(
       if (g + heuristic(uArr) > f) continue;
       if (isSolvedArr(uArr)) {
         const dir = firstDir.get(u);
-        return dir ? { status: 'move', dir } : { status: 'solved' };
+        return dir ? { status: 'move', dir, dist: g } : { status: 'solved' };
       }
       if (++expanded > maxNodes) return { status: 'unknown' };
       for (const dir of ALL_DIRECTIONS) {
@@ -1929,7 +1953,7 @@ export function computeOptimalHintDetailed(
       if (g + heuristic(uArr) > f) continue;
       if ((u & coloredMask) === goalKey) {
         const dir = firstDir.get(u);
-        return dir ? { status: 'move', dir } : { status: 'solved' };
+        return dir ? { status: 'move', dir, dist: g } : { status: 'solved' };
       }
       if (++expanded > maxNodes) return { status: 'unknown' };
       for (const dir of ALL_DIRECTIONS) {
@@ -2111,21 +2135,24 @@ function computeCrowdedHint(
   const visited = new Set<number>([startKey]);
   const q: number[] = [startKey];
   const firstDir: (Direction | null)[] = [null];
+  const depth: number[] = [0];
   let qh = 0;
 
   while (qh < q.length) {
     const u = q[qh];
     const fd = firstDir[qh];
+    const ud = depth[qh];
     qh++;
     if (visited.size >= maxNodes) return { status: 'unknown' };
     for (const dir of ALL_DIRECTIONS) {
       const v = stepPacked(u, dir);
       if (v === u || visited.has(v)) continue;
       const nextFd = fd ?? dir;
-      if ((v & coloredMask) === goalKey) return { status: 'move', dir: nextFd };
+      if ((v & coloredMask) === goalKey) return { status: 'move', dir: nextFd, dist: ud + 1 };
       visited.add(v);
       q.push(v);
       firstDir.push(nextFd);
+      depth.push(ud + 1);
     }
   }
   return { status: 'unsolvable' };
@@ -2310,11 +2337,13 @@ function computeCrowdedLinkedHint(
   const visited = new Set<number>([startKey]);
   const q: number[] = [startKey];
   const firstDir: (Direction | null)[] = [null];
+  const depth: number[] = [0];
   let qh = 0;
 
   while (qh < q.length) {
     const u = q[qh];
     const fd = firstDir[qh];
+    const ud = depth[qh];
     qh++;
     if (visited.size >= maxNodes) return { status: 'unknown' };
     for (const dir of ALL_DIRECTIONS) {
@@ -2323,10 +2352,11 @@ function computeCrowdedLinkedHint(
       const nextFd = fd ?? dir;
       const va = v & cellMask;
       for (let i = 0; i < nFree; i++) nextFree[i] = (v >>> (bits * (1 + i))) & cellMask;
-      if (isSolvedState(va, nextFree)) return { status: 'move', dir: nextFd };
+      if (isSolvedState(va, nextFree)) return { status: 'move', dir: nextFd, dist: ud + 1 };
       visited.add(v);
       q.push(v);
       firstDir.push(nextFd);
+      depth.push(ud + 1);
     }
   }
   return { status: 'unsolvable' };
@@ -2377,11 +2407,13 @@ function computeLunarHint(level: LevelData, currentPawns: PawnState[], maxNodes:
   const visited = new Set<number>([startKey]);
   const q: number[] = [startKey];
   const firstDir: (Direction | null)[] = [null];
+  const depth: number[] = [0];
   let qh = 0;
 
   while (qh < q.length) {
     const u = q[qh];
     const fd = firstDir[qh];
+    const ud = depth[qh];
     qh++;
     if (visited.size >= maxNodes) return { status: 'unknown' };
     unpack(u, uArr);
@@ -2389,10 +2421,11 @@ function computeLunarHint(level: LevelData, currentPawns: PawnState[], maxNodes:
       const v = stepPacked(uArr, dir);
       if (v === u || visited.has(v)) continue;
       const nextFd = fd ?? dir;
-      if ((v & coloredMask) === goalKey) return { status: 'move', dir: nextFd };
+      if ((v & coloredMask) === goalKey) return { status: 'move', dir: nextFd, dist: ud + 1 };
       visited.add(v);
       q.push(v);
       firstDir.push(nextFd);
+      depth.push(ud + 1);
     }
   }
   return { status: 'unsolvable' };

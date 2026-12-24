@@ -9,6 +9,7 @@ import rawMines from '../data/mines_books.json';
 import rawSwamp from '../data/swamp_books.json';
 import rawTemple from '../data/temple_books.json';
 import rawTidePool from '../data/tidepool_books.json';
+import { compareDifficulty, computeDifficulty } from './difficulty';
 import {
   computeOptimalHint,
   computeOptimalHintDetailed,
@@ -999,4 +1000,89 @@ describe('On-the-fly custom level generator', () => {
       expect(hintSteps).toBe(lv.opt);
     });
   }
+});
+
+describe('Composite human-difficulty scorer & Intro friendliness invariants', () => {
+  it('ranks silent-setup / high-penalty puzzles harder than friendly puzzles of the same opt', () => {
+    // Friendly opt=4 Hive puzzle: colored dots move immediately, mild wrong-move penalties
+    const friendly = {
+      id: 1,
+      size: 4,
+      opt: 4,
+      solution: 'ULDR',
+      walls: [2, 10],
+      pawns: [
+        [0, 8],
+        [1, 4],
+        [-1, 1],
+        [-1, 3],
+        [-1, 5],
+        [-1, 6],
+        [-1, 7],
+        [-1, 9],
+        [-1, 11],
+        [-1, 12],
+        [-1, 13],
+        [-1, 15],
+      ] as [number, number][],
+      goals: [
+        [0, 4],
+        [1, 1],
+      ] as [number, number][],
+    };
+    // Opaque opt=4 Hive puzzle (old Hive Intro Lv 2): 3 silent moves before colored dots move + huge wrong-move cliff
+    const opaque = {
+      id: 2,
+      size: 4,
+      opt: 4,
+      solution: 'DLUR',
+      walls: [11, 14],
+      pawns: [
+        [0, 9],
+        [1, 5],
+        [-1, 0],
+        [-1, 1],
+        [-1, 2],
+        [-1, 4],
+        [-1, 6],
+        [-1, 7],
+        [-1, 8],
+        [-1, 10],
+        [-1, 13],
+        [-1, 15],
+      ] as [number, number][],
+      goals: [
+        [0, 10],
+        [1, 6],
+      ] as [number, number][],
+    };
+
+    const dFriendly = computeDifficulty(friendly, 'classic');
+    const dOpaque = computeDifficulty(opaque, 'classic');
+    expect(dFriendly.silentPrefix).toBe(0);
+    expect(dOpaque.silentPrefix).toBe(3);
+    expect(dOpaque.maxPen1).toBeGreaterThanOrEqual(10);
+    expect(dOpaque.score).toBeGreaterThan(dFriendly.score + 10);
+    expect(compareDifficulty(dFriendly, dOpaque)).toBeLessThan(0);
+  });
+
+  it('all 10 Intro books (250 levels) have zero Turn-1 soft-locks, gentle cliffs, and monotonic composite ranking', () => {
+    const intros = allBooks.filter((b) => b.id >= 901 && b.id <= 910);
+    expect(intros).toHaveLength(10);
+    for (const book of intros) {
+      let prev = null as ReturnType<typeof computeDifficulty> | null;
+      for (const lv of book.levels) {
+        const diff = computeDifficulty(lv, book.mode, 30000);
+        expect(diff.dead1, `Intro ${book.id} lv ${lv.id} must have 0 Turn-1 soft-locks`).toBe(0);
+        expect(diff.maxPen1, `Intro ${book.id} lv ${lv.id} Turn-1 penalty`).toBeLessThanOrEqual(4);
+        if (prev) {
+          expect(
+            compareDifficulty(prev, diff),
+            `Intro ${book.id} lv ${lv.id - 1} (${prev.score}) -> lv ${lv.id} (${diff.score}) monotonic order`
+          ).toBeLessThanOrEqual(0);
+        }
+        prev = diff;
+      }
+    }
+  }, 20000);
 });

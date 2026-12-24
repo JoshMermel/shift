@@ -33,7 +33,13 @@ Every biome pairs a single crisp rule twist with its own palette and instrument 
 
 All campaign and custom puzzles are original and generated with exact forward BFS:
 
-- **Gentle onboarding:** Every biome starts with a dedicated short `Intro` book (`opt 3..7`) so each mechanic is learned in isolation before larger boards or crossovers.
-- **Human-playable ceiling:** Core and crossover books ramp evenly across `opt 5..10` (with larger/expert books capping at `11–12`) rather than clustering at needle-in-a-haystack move counts.
+- **Composite human-difficulty ranking:** Books are ranked primarily by a 5-factor composite difficulty score (`src/engine/difficulty.ts`) with optimal path length (`opt`) as a secondary tiebreaker, rather than raw move count alone:
+  1. **Decision information (`pathBits`):** $\sum_t \log_2(\text{legal}_t / \text{optimal}_t)$ along the optimal path (capturing length, branching, and solution narrowness together).
+  2. **Delayed feedback:** Consecutive opening moves where no colored dot moves (`silentPrefix`) or before Manhattan distance drops (`blindPrefix`).
+  3. **Mistake sensitivity:** Average and worst extra-move penalty from wrong Turn-1 and mid-path moves.
+  4. **Irreversible fragility:** One-misstep soft-locks reachable on Turn 1 (`dead1`) or along the optimal path (`pathDeads`).
+  5. **Coupled lookahead:** Longest streak of moves without seating a new dot (`maxUnseatedStreak`).
+- **Gentle onboarding:** Every biome starts with a dedicated 25-level `Intro` book curated with hard friendliness guardrails (zero Turn-1 soft-locks, gentle Turn-1 wrong-move penalties `<= +4`, immediate colored-dot feedback on opening levels) so each mechanic is learned cleanly before larger boards or crossovers.
+- **Human-playable ceiling:** Core and crossover books ramp smoothly across `opt 5..10` (with larger/expert books capping at `11–12`) rather than clustering at needle-in-a-haystack move counts.
 - **Essential gimmicks:** Campaign puzzles are ablation-tested so removing or neutralizing a biome's gimmick prevents solving within `opt` moves (including double ablation for Desert neutral dots, zero dots starting on Swamp lily pads, and strictly acyclic current graphs in Tide Pool).
 - **Uniqueness:** No two campaign puzzles are equivalent under board rotations, reflections, or color relabeling.

@@ -860,7 +860,7 @@ class ShiftApp {
     const reqId = ++this.hintRequestId;
     if (this.historyIndex === 0 && ctx.level.solution.length > 0) {
       this.hintBusy = false;
-      this.presentHintResult({ status: 'move', dir: ctx.level.solution[0] as Direction });
+      this.presentHintResult({ status: 'move', dir: ctx.level.solution[0] as Direction, dist: ctx.level.opt });
       return;
     }
     const pawns = this.currentPawns();

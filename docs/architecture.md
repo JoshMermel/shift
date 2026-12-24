@@ -97,5 +97,6 @@ Each generator writes or updates its target campaign JSON under `src/data/` (for
 | `gen_tangled_hive.cpp` | Appends `4×4 · Tangled Hive` (`1108`, Hive + Forest) to `src/data/hive_books.json` |
 | `gen_tidepool_chain.cpp` | Generates all 6 Tide Pool books (`907`, `701`, `702`, `703`, `804`, `1006`) under acyclic chained-drift physics |
 | `gen_rebalance_core.cpp`, `gen_rebalance_gimmicks.cpp` | Balanced Option A campaign rebalancers for Caves/Ice/Desert/Swamp (`18` books) and Forest/Temple/Mines/Hybrids (`12` books) |
+| `gen_intro_pool.cpp` | Candidate-pool generator for Intro books (`901–902`, `904–906`, `908–910`), curated & ranked via `src/engine/difficulty.ts` |
 
 After regenerating any book, run `npm run check` to verify exact `opt` minimality, 8-symmetry dihedral uniqueness, and content hashes across all 5,750 levels.
