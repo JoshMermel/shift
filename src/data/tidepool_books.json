@@ -38,10 +38,11 @@
   },
   {
     "id": 701,
-    "name": "4×4 · Currents",
-    "subtitle": "3 colors · water drift",
     "mode": "classic",
     "biome": "tidepool",
+    "slug": "tidepool-4x4-currents",
+    "name": "4×4 · Currents",
+    "subtitle": "3 colors · water drift",
     "size": 4,
     "colors": 3,
     "levels": [
@@ -149,10 +150,11 @@
   },
   {
     "id": 702,
-    "name": "5×5 · Currents",
-    "subtitle": "4 colors · water drift",
     "mode": "classic",
     "biome": "tidepool",
+    "slug": "tidepool-5x5-currents",
+    "name": "5×5 · Currents",
+    "subtitle": "4 colors · water drift",
     "size": 5,
     "colors": 4,
     "levels": [

@@ -178,7 +178,8 @@ class ShiftApp {
 
   private currentRouteHash(): string {
     if (this.active.kind === 'custom') return '#/custom/play';
-    return `#/book/${this.active.bookId}/level/${this.active.levelId}`;
+    const book = getBookById(this.active.bookId);
+    return `#/book/${book.slug}/level/${this.active.levelId}`;
   }
 
   private syncUrl(mode: 'push' | 'replace' = 'replace'): void {
@@ -208,25 +209,35 @@ class ShiftApp {
     return 1;
   }
 
+  private findBookByHashToken(token: string) {
+    const bySlug = allBooks.find((b) => b.slug === token);
+    if (bySlug) return bySlug;
+    if (/^\d+$/.test(token)) {
+      const id = Number(token);
+      return allBooks.find((b) => b.id === id);
+    }
+    return undefined;
+  }
+
   private restoreFromHash(): void {
     const hash = window.location.hash || '';
 
-    const playMatch = /^#\/book\/(\d+)\/level\/(\d+)$/.exec(hash);
+    const playMatch = /^#\/book\/([a-z0-9-]+)\/level\/(\d+)$/.exec(hash);
     if (playMatch) {
-      const bookId = Number(playMatch[1]);
+      const token = playMatch[1];
       const levelId = Number(playMatch[2]);
-      const book = allBooks.find((b) => b.id === bookId);
+      const book = this.findBookByHashToken(token);
       if (book && book.levels.some((l) => l.id === levelId)) {
-        this.startLevel(bookId, levelId, 'none');
+        this.startLevel(book.id, levelId, token === book.slug ? 'none' : 'replace');
         return;
       }
     }
 
-    const bookMatch = /^#\/book\/(\d+)$/.exec(hash);
+    const bookMatch = /^#\/book\/([a-z0-9-]+)$/.exec(hash);
     if (bookMatch) {
-      const bookId = Number(bookMatch[1]);
-      if (allBooks.some((b) => b.id === bookId)) {
-        this.startLevel(bookId, this.savedLevelForBook(bookId), 'replace');
+      const book = this.findBookByHashToken(bookMatch[1]);
+      if (book) {
+        this.startLevel(book.id, this.savedLevelForBook(book.id), 'replace');
         return;
       }
     }

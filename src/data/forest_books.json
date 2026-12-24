@@ -151,12 +151,12 @@
   {
     "id": 11,
     "mode": "classic",
+    "biome": "forest",
     "slug": "forest-5x5-vines",
     "name": "5×5 · Vines",
     "subtitle": "4 colors · 1 vine pair",
     "size": 5,
     "colors": 4,
-    "biome": "forest",
     "levels": [
       {"id":1,"size":5,"opt":7,"solution":"UURULDL","walls":[4,7,17,24],"pawns":[[0,13],[1,18],[2,23],[3,21]],"goals":[[0,8],[1,13],[2,14],[3,15]],"links":[[0,1]]},
       {"id":2,"size":5,"opt":8,"solution":"UURLDDDD","walls":[0,4,5,13,18],"pawns":[[0,10],[1,11],[2,2],[3,19]],"goals":[[0,20],[1,21],[2,22],[3,8]],"links":[[0,1]]},
@@ -374,11 +374,12 @@
   },
   {
     "id": 304,
-    "name": "5×5 · Overgrown Ruins",
-    "subtitle": "4 colors · vines + crumbling bricks",
     "mode": "classic",
     "biome": "forest",
     "alsoIn": ["temple"],
+    "slug": "overgrown-ruins",
+    "name": "5×5 · Overgrown Ruins",
+    "subtitle": "4 colors · vines + crumbling bricks",
     "size": 5,
     "colors": 4,
     "levels": [

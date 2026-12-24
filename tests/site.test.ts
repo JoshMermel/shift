@@ -186,6 +186,16 @@ describe('Site assets, metadata, accessibility & zero-external-network checks', 
 });
 
 describe('Content-hashed progress storage & legacy migration', () => {
+  it('every campaign book has a unique lowercase URL slug', () => {
+    const slugs = new Set<string>();
+    for (const book of allBooks) {
+      expect(book.slug, `book ${book.id} slug`).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+      expect(slugs.has(book.slug), `duplicate slug: ${book.slug}`).toBe(false);
+      slugs.add(book.slug);
+    }
+    expect(slugs.size).toBe(64);
+  });
+
   it('all 5,650 campaign levels produce 5,650 distinct content hashes', () => {
     const hashes = new Set<string>();
     for (const book of allBooks) {

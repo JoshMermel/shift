@@ -38,10 +38,11 @@
   },
   {
     "id": 601,
-    "name": "4×4 · Lily Pads",
-    "subtitle": "3 colors · sink to build brakes",
     "mode": "classic",
     "biome": "swamp",
+    "slug": "swamp-4x4-pads",
+    "name": "4×4 · Lily Pads",
+    "subtitle": "3 colors · sink to build brakes",
     "size": 4,
     "colors": 3,
     "levels": [
@@ -149,10 +150,11 @@
   },
   {
     "id": 602,
-    "name": "5×5 · Lily Pads",
-    "subtitle": "4 colors · sink to build brakes",
     "mode": "classic",
     "biome": "swamp",
+    "slug": "swamp-5x5-pads",
+    "name": "5×5 · Lily Pads",
+    "subtitle": "4 colors · sink to build brakes",
     "size": 5,
     "colors": 4,
     "levels": [

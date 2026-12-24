@@ -39,12 +39,12 @@
   {
     "id": 9,
     "mode": "classic",
+    "biome": "desert",
     "slug": "desert-4x4-neutral",
     "name": "4×4 · Neutral Dot",
     "subtitle": "3 colored + 1 neutral ○",
     "size": 4,
     "colors": 3,
-    "biome": "desert",
     "levels": [
       {"id":1,"size":4,"opt":5,"solution":"ULLUR","walls":[6,7],"pawns":[[0,10],[1,2],[2,13],[-1,12]],"goals":[[0,11],[1,1],[2,5]]},
       {"id":2,"size":4,"opt":5,"solution":"LRDDL","walls":[4,6,12,15],"pawns":[[0,10],[1,1],[2,0],[-1,5]],"goals":[[0,14],[1,1],[2,8]]},
@@ -264,7 +264,7 @@
     "id": 501,
     "mode": "classic",
     "biome": "desert",
-    "slug": "space-6x6-binary-moon",
+    "slug": "desert-6x6-binary",
     "name": "6×6 · Binary + Moon",
     "subtitle": "2 colors + 1 neutral ○",
     "size": 6,
@@ -374,11 +374,12 @@
   },
   {
     "id": 402,
-    "name": "5×5 · Dusty Ruins",
-    "subtitle": "3 colors + ○ · crumbling bricks",
     "mode": "classic",
     "biome": "desert",
     "alsoIn": ["temple"],
+    "slug": "dusty-ruins",
+    "name": "5×5 · Dusty Ruins",
+    "subtitle": "3 colors + ○ · crumbling bricks",
     "size": 5,
     "colors": 3,
     "levels": [
