@@ -124,10 +124,10 @@ export function renderBookPickerModalShell(open: boolean): string {
   `;
 }
 
-const PICKER_MODES: readonly { id: GameMode; label: string; sub: string; swatch: string }[] = [
-  { id: 'classic', label: 'Classic', sub: 'Shift 1 step', swatch: 'caves' },
-  { id: 'ice', label: 'Ice', sub: 'Slide until blocked', swatch: 'ice' },
-  { id: 'lunar', label: 'Lunar', sub: 'Leap 2 spaces', swatch: 'lunar' },
+const PICKER_MODES: readonly { id: GameMode; label: string; sub: string; desc: string; swatch: string }[] = [
+  { id: 'classic', label: 'Classic', sub: '1 step', desc: 'Shift 1 step', swatch: 'caves' },
+  { id: 'ice', label: 'Ice', sub: 'Slide', desc: 'Slide until blocked', swatch: 'ice' },
+  { id: 'lunar', label: 'Lunar', sub: 'Leap 2', desc: 'Leap 2 spaces', swatch: 'lunar' },
 ];
 
 export function renderBookPickerBody(
@@ -177,7 +177,7 @@ export function renderBookPickerBody(
       const st = computeBookStats(book, opts.progress);
       const isCurrent = book.id === opts.currentBookId;
       const doneClass = st.cleared >= book.levels.length ? ' is-done' : '';
-      const trophyPart = st.trophies > 0 ? ` · 🏆 ${st.trophies}` : '';
+      const trophyHtml = st.trophies > 0 ? `<span class="bp-tier-trophy">🏆 ${st.trophies}</span>` : '';
       return `
         <button type="button" class="bp-tier-card ${isCurrent ? 'is-current' : ''}" data-choose-book="${book.id}" ${isCurrent ? 'aria-current="true"' : ''}>
           <div class="bp-card-head">
@@ -185,7 +185,7 @@ export function renderBookPickerBody(
             <span class="bp-tier-name">${escapeHtml(book.name)}</span>
           </div>
           ${book.subtitle ? `<div class="bp-tier-sub">${escapeHtml(book.subtitle)}</div>` : ''}
-          <div class="bp-card-meta${doneClass}">${st.cleared}/${book.levels.length}${trophyPart}</div>
+          <div class="bp-card-meta${doneClass}"><span>${st.cleared}/${book.levels.length}</span>${trophyHtml}</div>
         </button>
       `;
     })
@@ -251,14 +251,16 @@ export function renderBookPickerBody(
       : '';
 
   body.innerHTML = `
-    <div class="bp-mode-tabs" role="tablist" aria-label="Movement mode">
-      ${tabsHtml}
+    <div class="bp-tabs-sticky">
+      <div class="bp-mode-tabs" role="tablist" aria-label="Movement mode">
+        ${tabsHtml}
+      </div>
     </div>
 
     <div class="bp-section">
       <div class="bp-section-head">
         <span class="bp-section-label">${activeMode.label} · Pure</span>
-        <span class="bp-section-sub">${activeMode.sub}</span>
+        <span class="bp-section-sub">${activeMode.desc}</span>
       </div>
       <div class="bp-tiers">
         ${tiersHtml}

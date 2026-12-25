@@ -1481,7 +1481,7 @@ h1 {
 }
 
 .modal-card-wide {
-  max-width: 520px;
+  max-width: 560px;
 }
 
 .modal-scroll {
@@ -1510,6 +1510,14 @@ h1 {
 }
 
 /* Book Picker Modal (3 Movement Tabs + Base 3-Tier Row + 1-Click Biomes & Hybrids) */
+.bp-tabs-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface);
+  padding-bottom: 4px;
+}
+
 .bp-mode-tabs {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -1640,9 +1648,13 @@ h1 {
   gap: 8px;
 }
 
-@media (max-width: 440px) {
+@media (max-width: 540px) {
   .bp-cards {
     grid-template-columns: 1fr;
+  }
+
+  .bp-tier-card {
+    padding: 9px;
   }
 }
 
@@ -1670,9 +1682,10 @@ h1 {
 
 .bp-card-top {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 4px 8px;
 }
 
 .bp-card-head {
@@ -1685,9 +1698,7 @@ h1 {
 .bp-card-name {
   font-size: 0.9rem;
   font-weight: 700;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.25;
 }
 
 .bp-card-count {
@@ -1705,16 +1716,24 @@ h1 {
 }
 
 .bp-card-blurb {
-  font-size: 0.76rem;
+  font-size: 0.78rem;
   color: var(--text-dim);
-  line-height: 1.32;
+  line-height: 1.35;
 }
 
 .bp-card-meta {
   margin-top: 3px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
   font-size: 0.74rem;
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
+}
+
+.bp-tier-trophy {
+  white-space: nowrap;
 }
 
 .bp-dual-swatch {
