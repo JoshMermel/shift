@@ -28,6 +28,9 @@ Every biome pairs a single crisp rule twist with its own palette and instrument 
 | **Mines** | Heavy boulders act as walls unless shoved 1 space into open floor | Bass Pizzicato + Stone Clack |
 | **Lunar** | Low-gravity dots leap 2 spaces at a time unless clipped short | C Lydian Cosmic Bell |
 | **Hive** | Packed boards with 1–3 empty gaps — a 15-puzzle hybrid where full rows lock | B♭ Kalimba |
+| **Amber** | Seated colored dots freeze in place and act as walls for other dots | Low Wood-Cello + Latch |
+| **Crystal** | Diagonal `/` and `\` mirror tiles deflect moving dots 90° (loop-free) | Celesta / Glass Harmonica |
+| **Meadow** | Spring tiles fling entering dots 2 spaces over obstacles (or stop on the spring if blocked) | Folk Pluck + Pitch Bend |
 
 ## Puzzle Quality & Difficulty Curve
 

@@ -57,8 +57,8 @@ const allBooks: BookData[] = [
   ...meadowCampaign.books,
 ];
 
-describe('SHIFT 13-biome campaign integrity (71 books · 6,125 levels)', () => {
-  it('contains 71 unique-ID books across 13 biomes (13 Intro × 25 + 58 main × 100 = 6,125 total)', () => {
+describe('SHIFT 13-biome campaign integrity (77 books · 6,725 levels)', () => {
+  it('contains 77 unique-ID books across 13 biomes (13 Intro × 25 + 64 main × 100 = 6,725 total)', () => {
     expect(cavesCampaign.books).toHaveLength(8);
     expect(iceCampaign.books).toHaveLength(13);
     expect(forestCampaign.books).toHaveLength(5);
@@ -69,10 +69,10 @@ describe('SHIFT 13-biome campaign integrity (71 books · 6,125 levels)', () => {
     expect(minesCampaign.books).toHaveLength(4);
     expect(lunarCampaign.books).toHaveLength(12);
     expect(hiveCampaign.books).toHaveLength(9);
-    expect(amberCampaign.books).toHaveLength(2);
-    expect(crystalCampaign.books).toHaveLength(2);
-    expect(meadowCampaign.books).toHaveLength(2);
-    expect(allBooks).toHaveLength(71);
+    expect(amberCampaign.books).toHaveLength(4);
+    expect(crystalCampaign.books).toHaveLength(4);
+    expect(meadowCampaign.books).toHaveLength(4);
+    expect(allBooks).toHaveLength(77);
 
     const seenIds = new Set<number>();
     let total = 0;
@@ -86,10 +86,10 @@ describe('SHIFT 13-biome campaign integrity (71 books · 6,125 levels)', () => {
       expect(book.colors, `book ${book.id} colors`).toBe(inferredColors);
       total += book.levels.length;
     }
-    expect(total).toBe(6125);
+    expect(total).toBe(6725);
   });
 
-  it('live optimal hint solver matches stored `opt` across all 65 books', () => {
+  it('live optimal hint solver matches stored `opt` across all 77 books', () => {
     for (const book of allBooks) {
       for (const lv of book.levels) {
         let pawns = createInitialPawns(lv);
@@ -114,7 +114,7 @@ describe('SHIFT 13-biome campaign integrity (71 books · 6,125 levels)', () => {
     }
   }, 60000);
 
-  it('every single level across all 64 books solves in exact `opt` moves', () => {
+  it('every single level across all 77 books solves in exact `opt` moves', () => {
     for (const book of allBooks) {
       for (const lv of book.levels) {
         let pawns = createInitialPawns(lv);
@@ -153,7 +153,7 @@ describe('SHIFT 13-biome campaign integrity (71 books · 6,125 levels)', () => {
     }
   });
 
-  it('live optimal hint solver solves off-path states across all 64 books (including Lunar, Hive & all crossovers)', () => {
+  it('live optimal hint solver solves off-path states across all 77 books (including Lunar, Hive & all crossovers)', () => {
     for (const book of allBooks) {
       const lv = book.levels[20];
       let pawns = createInitialPawns(lv);

@@ -408,83 +408,100 @@ static vector<GenLevel> generateCrystal(
 }
 
 // ============================================================================
-// 3. MEADOW: spring tiles fling entering dots 2 cells over middle cell
+// 3. MEADOW: spring tiles fling entering dots 2 cells over middle cell (Classic & Ice)
 // ============================================================================
 static inline uint32_t stepMeadow(
-    uint32_t state, int S, int P, const uint8_t* walls, const uint8_t* isSpring,
+    uint32_t state, int S, int P, bool isIce, const uint8_t* walls, const uint8_t* isSpring,
     int dir, int& vaultScoreOut
 ) {
   int dr = DR[dir], dc = DC[dir];
-  int pos[4], target[4], fallback[4];
-  uint8_t wantsVault[4] = {0}, canStep[4] = {0}, statOcc[32], tCount[32];
-  for (int i = 0; i < P; i++) {
-    pos[i] = (state >> (5 * i)) & 31;
-    target[i] = pos[i];
-    fallback[i] = pos[i];
-    int r = pos[i] / S, c = pos[i] % S;
-    int nr = r + dr, nc = c + dc;
-    if (nr < 0 || nr >= S || nc < 0 || nc >= S) continue;
-    int step1 = nr * S + nc;
-    if (walls[step1]) continue;
-    if (isSpring[step1]) {
-      int lr = nr + dr * 2, lc = nc + dc * 2;
-      if (lr >= 0 && lr < S && lc >= 0 && lc < S && !walls[lr * S + lc]) {
-        target[i] = lr * S + lc;
-        fallback[i] = step1;
-        wantsVault[i] = 1;
-        canStep[i] = 1;
+  int curPos[4], target[4], fallback[4];
+  uint8_t active[4] = {1, 1, 1, 1}, wantsVault[4], canStep[4], statOcc[32], tCount[32];
+  for (int i = 0; i < P; i++) curPos[i] = (state >> (5 * i)) & 31;
+
+  int maxTicks = isIce ? S * 2 : 1;
+  int vScore = 0;
+
+  for (int tick = 0; tick < maxTicks; tick++) {
+    for (int i = 0; i < P; i++) {
+      target[i] = curPos[i];
+      fallback[i] = curPos[i];
+      wantsVault[i] = 0;
+      canStep[i] = 0;
+      if (!active[i]) continue;
+      int r = curPos[i] / S, c = curPos[i] % S;
+      int nr = r + dr, nc = c + dc;
+      if (nr < 0 || nr >= S || nc < 0 || nc >= S) { active[i] = 0; continue; }
+      int step1 = nr * S + nc;
+      if (walls[step1]) { active[i] = 0; continue; }
+      if (isSpring[step1]) {
+        int lr = nr + dr * 2, lc = nc + dc * 2;
+        if (lr >= 0 && lr < S && lc >= 0 && lc < S && !walls[lr * S + lc]) {
+          target[i] = lr * S + lc;
+          fallback[i] = step1;
+          wantsVault[i] = 1;
+          canStep[i] = 1;
+        } else {
+          target[i] = step1;
+          canStep[i] = 1;
+        }
       } else {
         target[i] = step1;
         canStep[i] = 1;
       }
-    } else {
-      target[i] = step1;
-      canStep[i] = 1;
     }
-  }
-  bool changed = true;
-  while (changed) {
-    changed = false;
-    memset(statOcc, 0, 32); memset(tCount, 0, 32);
-    for (int i = 0; i < P; i++) {
-      if (!canStep[i]) statOcc[pos[i]] = 1;
-      else tCount[target[i]]++;
-    }
-    for (int i = 0; i < P; i++) {
-      if (!canStep[i]) continue;
-      for (int j = i + 1; j < P; j++) {
-        if (canStep[j] && target[i] == pos[j] && target[j] == pos[i]) {
+    bool changed = true;
+    while (changed) {
+      changed = false;
+      memset(statOcc, 0, 32); memset(tCount, 0, 32);
+      for (int i = 0; i < P; i++) {
+        if (!canStep[i]) statOcc[curPos[i]] = 1;
+        else tCount[target[i]]++;
+      }
+      for (int i = 0; i < P; i++) {
+        if (!canStep[i]) continue;
+        for (int j = i + 1; j < P; j++) {
+          if (canStep[j] && target[i] == curPos[j] && target[j] == curPos[i]) {
+            if (wantsVault[i]) { target[i] = fallback[i]; wantsVault[i] = 0; } else canStep[i] = 0;
+            if (wantsVault[j]) { target[j] = fallback[j]; wantsVault[j] = 0; } else canStep[j] = 0;
+            changed = true;
+          }
+        }
+      }
+      if (changed) continue;
+      for (int i = 0; i < P; i++) {
+        if (!canStep[i]) continue;
+        if (statOcc[target[i]] || tCount[target[i]] > 1) {
           if (wantsVault[i]) { target[i] = fallback[i]; wantsVault[i] = 0; } else canStep[i] = 0;
-          if (wantsVault[j]) { target[j] = fallback[j]; wantsVault[j] = 0; } else canStep[j] = 0;
           changed = true;
         }
       }
     }
-    if (changed) continue;
+    bool anyMoved = false;
     for (int i = 0; i < P; i++) {
-      if (!canStep[i]) continue;
-      if (statOcc[target[i]] || tCount[target[i]] > 1) {
-        if (wantsVault[i]) { target[i] = fallback[i]; wantsVault[i] = 0; } else canStep[i] = 0;
-        changed = true;
+      if (canStep[i]) {
+        anyMoved = true;
+        if (wantsVault[i]) {
+          int mid = fallback[i] + dr * S + dc;
+          vScore += walls[mid] ? 3 : 1;
+        } else if (isSpring[target[i]]) {
+          active[i] = 0; // landed on spring because vault was blocked
+        }
+        curPos[i] = target[i];
+      } else {
+        active[i] = 0;
       }
     }
-  }
-  int vScore = 0;
-  uint32_t res = 0;
-  for (int i = 0; i < P; i++) {
-    int fp = canStep[i] ? target[i] : pos[i];
-    if (canStep[i] && wantsVault[i]) {
-      int mid = fallback[i] + dr * S + dc;
-      vScore += walls[mid] ? 3 : 1; // bonus for vaulting right over a wall!
-    }
-    res |= (uint32_t(fp) << (5 * i));
+    if (!anyMoved) break;
   }
   vaultScoreOut = vScore;
+  uint32_t res = 0;
+  for (int i = 0; i < P; i++) res |= (uint32_t(curPos[i]) << (5 * i));
   return res;
 }
 
 static vector<GenLevel> generateMeadow(
-    int S, int P, int minW, int maxW, int minSp, int maxSp,
+    int S, int P, bool isIce, int minW, int maxW, int minSp, int maxSp,
     int minOpt, int maxOpt, int targetCount, int perBandQuota, int maxAttempts,
     uint64_t seed, unordered_set<string>& globalSigs, const string& label
 ) {
@@ -492,6 +509,7 @@ static vector<GenLevel> generateMeadow(
   int N = S * S;
   uint32_t gMask = (1u << (5 * P)) - 1u;
   uint8_t noSprings[32] = {0};
+  string modeStr = isIce ? "ice" : "classic";
 
   map<int, vector<pair<double, GenLevel>>> byOpt;
   auto collected = [&]() {
@@ -544,7 +562,7 @@ static vector<GenLevel> generateMeadow(
 
     auto stepSp = [&](uint32_t u, int dir, int& md) {
       int v = 0;
-      uint32_t nxt = stepMeadow(u, S, P, walls, isSpring, dir, v);
+      uint32_t nxt = stepMeadow(u, S, P, isIce, walls, isSpring, dir, v);
       md = v;
       return nxt;
     };
@@ -576,7 +594,7 @@ static vector<GenLevel> generateMeadow(
 
       auto stepPlain = [&](uint32_t u, int dir, int& md) {
         int dummy = 0; md = 0;
-        return stepMeadow(u, S, P, walls, noSprings, dir, dummy);
+        return stepMeadow(u, S, P, isIce, walls, noSprings, dir, dummy);
       };
       if (solvableWithin(sKey, gMask, gk, gs.opt, stepPlain)) continue;
 
@@ -591,7 +609,7 @@ static vector<GenLevel> generateMeadow(
       lv.springs = spList; sort(lv.springs.begin(), lv.springs.end());
       for (int i = 0; i < P; i++) { lv.pawns.push_back({i, sPos[i]}); lv.goals.push_back({i, gPos[i]}); }
 
-      string sig = dihedralCanonicalKey(lv, "classic");
+      string sig = dihedralCanonicalKey(lv, modeStr);
       if (!globalSigs.insert(sig).second) continue;
       double q = min(bfs.metric[gs.repState], 8) * 2.5 + (gs.ways == 1 ? 4.0 : 1.0);
       byOpt[gs.opt].push_back({q, lv});
@@ -629,25 +647,25 @@ static void writeArr(ostream& out, const string& key, const vector<GenLevel>& lv
 }
 
 int main(int argc, char** argv) {
-  string outPath = (argc > 1) ? argv[1] : "/tmp/acm_out.json";
+  string outPath = (argc > 1) ? argv[1] : "/tmp/acm_expand.json";
   unordered_set<string> sigs;
 
-  // Intro pools (160 each -> curated to best 25 via computeDifficulty) + 100-level Showcase books
-  auto b911  = generateAmber(4, 3, false, 2, 4, 3, 6, 160, 40, 80000, 500911ULL, sigs, "911 Intro pool");
-  auto b1201 = generateAmber(5, 3, true,  3, 5, 5, 9, 100, 20, 90000, 501201ULL, sigs, "1201 Frozen Amber");
-  auto b912  = generateCrystal(4, 2, false, 1, 3, 2, 3, 3, 6, 160, 40, 80000, 500912ULL, sigs, "912 Intro pool");
-  auto b1301 = generateCrystal(5, 3, true,  2, 4, 3, 4, 5, 9, 100, 20, 90000, 501301ULL, sigs, "1301 Prism Slide");
-  auto b913  = generateMeadow(4, 2, 2, 4, 2, 3, 3, 6, 160, 40, 80000, 500913ULL, sigs, "913 Intro pool");
-  auto b1401 = generateMeadow(5, 3, 3, 6, 2, 4, 5, 9, 100, 20, 90000, 501401ULL, sigs, "1401 Spring Meadow");
+  // 6 new non-intro books (100 levels each): 4x4 & 5x5 Core for Amber & Crystal, 4x4 Core + Ice Crossover for Meadow
+  auto b1202 = generateAmber(4, 3, false, 2, 4, 5,  9, 100, 20, 120000, 601202ULL, sigs, "1202 4x4 Amber");
+  auto b1203 = generateAmber(5, 4, false, 3, 6, 6, 10, 100, 20, 140000, 601203ULL, sigs, "1203 5x5 Amber");
+  auto b1302 = generateCrystal(4, 3, false, 1, 3, 2, 3, 5,  9, 100, 20, 100000, 601302ULL, sigs, "1302 4x4 Mirrors");
+  auto b1303 = generateCrystal(5, 4, false, 2, 5, 3, 4, 6, 10, 100, 20, 120000, 601303ULL, sigs, "1303 5x5 Mirrors");
+  auto b1402 = generateMeadow(4, 3, false, 2, 4, 2, 3, 5,  9, 100, 20, 100000, 601402ULL, sigs, "1402 4x4 Springs");
+  auto b1403 = generateMeadow(5, 3, true,  3, 6, 2, 4, 5,  9, 100, 20, 120000, 601403ULL, sigs, "1403 Frost Vault");
 
   ofstream out(outPath);
   out << "{\n";
-  writeArr(out, "911", b911, true);
-  writeArr(out, "1201", b1201, true);
-  writeArr(out, "912", b912, true);
-  writeArr(out, "1301", b1301, true);
-  writeArr(out, "913", b913, true);
-  writeArr(out, "1401", b1401, false);
+  writeArr(out, "1202", b1202, true);
+  writeArr(out, "1203", b1203, true);
+  writeArr(out, "1302", b1302, true);
+  writeArr(out, "1303", b1303, true);
+  writeArr(out, "1402", b1402, true);
+  writeArr(out, "1403", b1403, false);
   out << "}\n";
   return 0;
 }

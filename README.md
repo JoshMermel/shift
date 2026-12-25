@@ -15,7 +15,7 @@ Swipe or use the keyboard to shift every unblocked dot in the same direction at 
 
 ## Highlights
 
-- **Ten original biomes** (*Caves, Ice, Forest, Temple, Desert, Swamp, Tide Pool, Mines, Lunar,* and *Hive*) with gentle Intro packs, crossover books, and bespoke Web Audio soundscapes.
+- **Thirteen original biomes** (*Caves, Ice, Forest, Temple, Desert, Swamp, Tide Pool, Mines, Lunar, Hive, Amber, Crystal,* and *Meadow*) with gentle Intro packs, crossover books, and bespoke Web Audio soundscapes.
 - **On-the-fly Custom Generator** running in a Web Worker, plus **live exact-optimal hints** from any board state.
 - **Installable offline PWA** with Auto/Light/Dark themes, color-blind shapes (`● ▲ ■ ◆ ★`), Vim keybindings, full undo/redo, and optional mobile micro-haptics.
 

@@ -82,6 +82,7 @@ export function resolvePrimaryAudioBiome(biomes: Biome | Biome[]): Biome {
   if (list.includes('lunar') && list.includes('swamp')) return 'swamp';
   if (list.includes('amber') && list.includes('ice')) return 'amber';
   if (list.includes('crystal') && list.includes('ice')) return 'crystal';
+  if (list.includes('meadow') && list.includes('ice')) return 'meadow';
   if (list.includes('amber')) return 'amber';
   if (list.includes('crystal')) return 'crystal';
   if (list.includes('meadow')) return 'meadow';
@@ -539,6 +540,14 @@ class SoundEngine {
       this.playCrystalCelesta(hz, 0, 0.3, 0.9);
       this.playIceNote(hz * 0.5, 0.01, 0.2, 0.52);
       if (newlySeated) this.playCrystalCelesta(scaleNote('crystal', deg + 2), 0.03, 0.34, 0.72);
+      return;
+    }
+
+    if (hasMeadow && hasIce) {
+      const hz = scaleNote('meadow', deg);
+      this.playMeadowPluck(hz, 0, 0.24, 0.88);
+      this.playIceNote(hz * 2, 0.01, 0.18, 0.5);
+      if (newlySeated) this.playMeadowPluck(scaleNote('meadow', deg + 2), 0.03, 0.3, 0.72);
       return;
     }
 
