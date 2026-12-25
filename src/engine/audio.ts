@@ -80,6 +80,7 @@ export function resolvePrimaryAudioBiome(biomes: Biome | Biome[]): Biome {
   if (list.includes('lunar') && list.includes('mines')) return 'mines';
   if (list.includes('lunar') && list.includes('forest')) return 'forest';
   if (list.includes('lunar') && list.includes('swamp')) return 'swamp';
+  if (list.includes('amber') && list.includes('crystal')) return 'crystal';
   if (list.includes('amber') && list.includes('ice')) return 'amber';
   if (list.includes('amber') && list.includes('temple')) return 'amber';
   if (list.includes('amber') && list.includes('lunar')) return 'amber';
@@ -538,11 +539,12 @@ class SoundEngine {
     const hasMeadow = list.includes('meadow');
     const deg = moveDegree(moveIndex);
 
-    if (hasAmber && hasIce) {
-      const hz = scaleNote('amber', deg);
-      this.playAmberTone(hz, 0, 0.28, 0.88);
-      this.playIceNote(hz * 2, 0.01, 0.18, 0.52);
-      if (newlySeated) this.playAmberTone(scaleNote('amber', deg + 2), 0.03, 0.34, 0.72);
+    if (hasAmber && hasCrystal && hasIce) {
+      const hz = scaleNote('crystal', deg);
+      this.playCrystalCelesta(hz, 0, 0.28, 0.78);
+      this.playAmberTone(hz * 0.5, 0.008, 0.26, 0.58);
+      this.tone(hz * 2, 0.012, 0.06, 0.018, 'sine', 0.003);
+      if (newlySeated) this.playCrystalCelesta(scaleNote('crystal', deg + 2), 0.03, 0.34, 0.72);
       return;
     }
 
@@ -551,6 +553,14 @@ class SoundEngine {
       this.playCrystalCelesta(hz, 0, 0.28, 0.82);
       this.playAmberTone(hz * 0.5, 0.008, 0.26, 0.62);
       if (newlySeated) this.playCrystalCelesta(scaleNote('crystal', deg + 2), 0.03, 0.34, 0.72);
+      return;
+    }
+
+    if (hasAmber && hasIce) {
+      const hz = scaleNote('amber', deg);
+      this.playAmberTone(hz, 0, 0.28, 0.88);
+      this.playIceNote(hz * 2, 0.01, 0.18, 0.52);
+      if (newlySeated) this.playAmberTone(scaleNote('amber', deg + 2), 0.03, 0.34, 0.72);
       return;
     }
 

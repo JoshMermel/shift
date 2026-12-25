@@ -1323,6 +1323,11 @@ class ShiftApp {
                 : 'Steer empty gaps to shift colored dots';
         }
       } else if (hasSprings && hasPads) ruleNote = 'Springs vault over sunk lily pads';
+      else if (hasAmber && hasMirrors)
+        ruleNote =
+          book.mode === 'ice'
+            ? 'Mirrors deflect 90° · seated dots lock as ice stoppers'
+            : 'Mirrors deflect 90° · seated dots lock as walls';
       else if (hasAmber && hasCracked) ruleNote = 'Bricks shatter · seated dots lock as walls';
       else if (hasAmber && hasBoulders) ruleNote = 'Shove boulders · seated dots lock as walls';
       else if (hasLinks && hasCracked) ruleNote = 'Linked dots · bricks break on impact';

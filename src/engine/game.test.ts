@@ -57,8 +57,8 @@ const allBooks: BookData[] = [
   ...meadowCampaign.books,
 ];
 
-describe('SHIFT 36-book streamlined campaign integrity (3,600 levels)', () => {
-  it('contains 36 unique-ID 100-level books across 3 movement modes and 13 biomes (3,600 total)', () => {
+describe('SHIFT 37-book streamlined campaign integrity (3,700 levels)', () => {
+  it('contains 37 unique-ID 100-level books across 3 movement modes and 13 biomes (3,700 total)', () => {
     expect(cavesCampaign.books).toHaveLength(3);
     expect(iceCampaign.books).toHaveLength(5);
     expect(forestCampaign.books).toHaveLength(2);
@@ -70,9 +70,9 @@ describe('SHIFT 36-book streamlined campaign integrity (3,600 levels)', () => {
     expect(lunarCampaign.books).toHaveLength(3);
     expect(hiveCampaign.books).toHaveLength(4);
     expect(amberCampaign.books).toHaveLength(5);
-    expect(crystalCampaign.books).toHaveLength(3);
+    expect(crystalCampaign.books).toHaveLength(4);
     expect(meadowCampaign.books).toHaveLength(2);
-    expect(allBooks).toHaveLength(36);
+    expect(allBooks).toHaveLength(37);
 
     const seenIds = new Set<number>();
     let total = 0;
@@ -85,10 +85,10 @@ describe('SHIFT 36-book streamlined campaign integrity (3,600 levels)', () => {
       expect(book.colors, `book ${book.id} colors`).toBe(inferredColors);
       total += book.levels.length;
     }
-    expect(total).toBe(3600);
+    expect(total).toBe(3700);
   });
 
-  it('live optimal hint solver matches stored `opt` across all 36 books', () => {
+  it('live optimal hint solver matches stored `opt` across all 37 books', () => {
     for (const book of allBooks) {
       for (const lv of book.levels) {
         let pawns = createInitialPawns(lv);
@@ -113,7 +113,7 @@ describe('SHIFT 36-book streamlined campaign integrity (3,600 levels)', () => {
     }
   }, 60000);
 
-  it('every single level across all 36 books solves in exact `opt` moves', () => {
+  it('every single level across all 37 books solves in exact `opt` moves', () => {
     for (const book of allBooks) {
       for (const lv of book.levels) {
         let pawns = createInitialPawns(lv);
@@ -152,7 +152,7 @@ describe('SHIFT 36-book streamlined campaign integrity (3,600 levels)', () => {
     }
   });
 
-  it('live optimal hint solver solves off-path states across all 36 books (including Lunar, Hive & all hybrids)', () => {
+  it('live optimal hint solver solves off-path states across all 37 books (including Lunar, Hive & all hybrids)', () => {
     for (const book of allBooks) {
       const lv = book.levels[20];
       let pawns = createInitialPawns(lv);
