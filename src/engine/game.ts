@@ -801,15 +801,22 @@ function stepMeadowCore(
         }
       }
       if (loopChanged) continue;
+      // Pass 1: resolve spring vault collisions first so a vault falls back to its spring
+      // instead of cancelling a normal step into the same landing cell.
+      for (let i = 0; i < nPawns; i++) {
+        if (!entCanDrift[i] || !entFlag[i]) continue;
+        if (statOcc[entTarget[i]] || tCount[entTarget[i]] > 1) {
+          entTarget[i] = entFallback[i];
+          entFlag[i] = 0;
+          loopChanged = true;
+        }
+      }
+      if (loopChanged) continue;
+      // Pass 2: resolve remaining non-vault collisions with fresh occupancy counts.
       for (let i = 0; i < nPawns; i++) {
         if (!entCanDrift[i]) continue;
         if (statOcc[entTarget[i]] || tCount[entTarget[i]] > 1) {
-          if (entFlag[i]) {
-            entTarget[i] = entFallback[i];
-            entFlag[i] = 0;
-          } else {
-            entCanDrift[i] = 0;
-          }
+          entCanDrift[i] = 0;
           loopChanged = true;
         }
       }

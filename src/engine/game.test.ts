@@ -1240,6 +1240,30 @@ describe('Composite human-difficulty scorer & Intro friendliness invariants', ()
     expect(outMdBlk.nextPawns[0].pos).toBe(1); // stopped on the spring!
     expect(outMdBlk.sprungIds).toBeUndefined();
 
+    // Regression (Meadow Intro 4): a spring vault targeting the same cell as a normal step
+    // must fall back onto the spring rather than cancelling the normal step!
+    const meadowVaultVsStep = {
+      id: 5,
+      size: 4,
+      opt: 3,
+      solution: 'RDR',
+      walls: [4, 6, 10],
+      springs: [2, 7, 8],
+      pawns: [
+        [0, 3], // Blue steps L onto spring 2 and tries to vault to 0
+        [1, 1], // Red steps L from 1 into top-left 0
+      ] as [number, number][],
+      goals: [
+        [0, 15],
+        [1, 3],
+      ] as [number, number][],
+    };
+    const outVs = stepLevel(meadowVaultVsStep, createInitialPawns(meadowVaultVsStep), 'L', 'classic');
+    expect(outVs.changed).toBe(true);
+    expect(outVs.nextPawns[1].pos).toBe(0); // Red enters top-left cell 0!
+    expect(outVs.nextPawns[0].pos).toBe(2); // Blue stops on spring 2!
+    expect(outVs.sprungIds).toBeUndefined();
+
     // Suppress unused variable warning on amberLv sanity check
     expect(amberLv.amber).toBe(true);
   });

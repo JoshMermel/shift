@@ -327,10 +327,22 @@ static inline uint32_t stepMeadow(
         }
       }
       if (changed) continue;
+      // Pass 1: resolve spring vault collisions first so a vault falls back to its spring
+      // instead of cancelling a normal step into the same landing cell.
+      for (int i = 0; i < P; i++) {
+        if (!canStep[i] || !wantsVault[i]) continue;
+        if (statOcc[target[i]] || tCount[target[i]] > 1) {
+          target[i] = fallback[i];
+          wantsVault[i] = 0;
+          changed = true;
+        }
+      }
+      if (changed) continue;
+      // Pass 2: resolve remaining non-vault collisions with fresh occupancy counts.
       for (int i = 0; i < P; i++) {
         if (!canStep[i]) continue;
         if (statOcc[target[i]] || tCount[target[i]] > 1) {
-          if (wantsVault[i]) { target[i] = fallback[i]; wantsVault[i] = 0; } else canStep[i] = 0;
+          canStep[i] = 0;
           changed = true;
         }
       }
