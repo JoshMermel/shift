@@ -493,7 +493,8 @@ describe('Engine invariants, tri-state hints & stepLevel-only BFS differential v
     return qh < q.length ? -2 : -1;
   };
 
-  it('guards against >1 boulder in hint solver and unsupported gimmick combos in stepLevel', () => {
+  it('solves multi-boulder levels exactly (including >30-bit fallback) and guards unsupported gimmick combos', () => {
+    // Two boulders in 30-bit codec: dot at 4 pushes boulder 5->6->7 to reach goal at 6 in 2 moves
     const twoBoulderLv = {
       id: 1,
       size: 4,
@@ -505,8 +506,51 @@ describe('Engine invariants, tri-state hints & stepLevel-only BFS differential v
       goals: [[0, 6]] as [number, number][],
     };
     const res = computeOptimalHintDetailed(twoBoulderLv, createInitialPawns(twoBoulderLv), 'classic');
-    expect(res).toEqual({ status: 'unknown' });
-    expect(computeOptimalHint(twoBoulderLv, createInitialPawns(twoBoulderLv), 'classic')).toBeNull();
+    expect(res).toEqual({ status: 'move', dir: 'R', dist: 2 });
+
+    // Two adjacent boulders block each other: dot at 4 must go around boulders at 5 & 6
+    const blockedPairLv = {
+      id: 2,
+      size: 4,
+      opt: 4,
+      solution: 'DRRU',
+      walls: [0, 1, 2, 3],
+      boulders: [5, 6],
+      pawns: [[0, 4]] as [number, number][],
+      goals: [[0, 10]] as [number, number][],
+    };
+    const res2 = computeOptimalHintDetailed(blockedPairLv, createInitialPawns(blockedPairLv), 'classic');
+    expect(res2.status).toBe('move');
+    if (res2.status === 'move') {
+      expect(res2.dist).toBe(stepLevelBfsDistance(blockedPairLv, createInitialPawns(blockedPairLv), 'classic'));
+    }
+
+    // >30-bit state (6x6 -> 6 bits/slot × 6 entities = 36 bits) uses string fallback cleanly
+    const wideBoulderLv = {
+      id: 3,
+      size: 6,
+      opt: 2,
+      solution: 'RR',
+      walls: [],
+      boulders: [7, 20],
+      pawns: [
+        [0, 6],
+        [1, 12],
+        [2, 24],
+        [3, 30],
+      ] as [number, number][],
+      goals: [
+        [0, 8],
+        [1, 14],
+        [2, 26],
+        [3, 32],
+      ] as [number, number][],
+    };
+    expect(computeOptimalHintDetailed(wideBoulderLv, createInitialPawns(wideBoulderLv), 'classic')).toEqual({
+      status: 'move',
+      dir: 'R',
+      dist: 2,
+    });
 
     const illegalCombo = {
       id: 1,

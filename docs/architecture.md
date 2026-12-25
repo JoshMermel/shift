@@ -30,14 +30,10 @@ Both the live optimal hint solvers (`src/engine/game.ts`) and the on-the-fly cus
 ```text
 LevelData + live state (pawns, cracked, pads, boulders)
   ├─► src/engine/game.ts
-  │     ├── stepLevel()          canonical physics (Classic/Ice + all 8 biomes & hybrids)
-  │     └── computeOptimalHint() exact shortest-path solver from ANY live board state
-  │           ├── links          -> computeLinkedHint   (A* Classic / BFS Ice; supports bricks)
-  │           ├── cracked        -> computeCrackedHint  (A* Classic / BFS Ice)
-  │           ├── pads           -> computePadsHint     (A* Classic / BFS Ice)
-  │           ├── currents       -> computeCurrentsHint (BFS; supports boulder drift)
-  │           ├── boulders       -> computeBouldersHint (A* Classic / BFS Ice)
-  │           └── plain          -> computeIceHint (BFS) / Classic bucketed A*
+  │     ├── stepLinkedCore() / stepUnlinkedCore()  single zero-alloc typed-array physics core
+  │     ├── stepLevel()                            thin UI wrapper around the shared core
+  │     └── computeOptimalHintDetailed()           generic runBfsHint<K> / runAStarHint<K> over the
+  │           same physics core (30-bit codec, Hive complement codec, or >30-bit / N-boulder string fallback)
   └─► src/engine/generator.ts (run off-thread via src/engine/generator.worker.ts)
         ├── normalizeCustomParams() enforces 4x4+ gimmicks, compatible families, & 30-bit cap
         ├── generateCustomLevel()   bounded forward BFS + anti-greedy + neutral ablation
@@ -98,5 +94,6 @@ Each generator writes or updates its target campaign JSON under `src/data/` (for
 | `gen_tidepool_chain.cpp` | Generates all 6 Tide Pool books (`907`, `701`, `702`, `703`, `804`, `1006`) under acyclic chained-drift physics |
 | `gen_rebalance_core.cpp`, `gen_rebalance_gimmicks.cpp` | Balanced Option A campaign rebalancers for Caves/Ice/Desert/Swamp (`18` books) and Forest/Temple/Mines/Hybrids (`12` books) |
 | `gen_intro_pool.cpp` | Candidate-pool generator for Intro books (`901–902`, `904–906`, `908–910`), curated & ranked via `src/engine/difficulty.ts` |
+| `shift_gen.hpp` | Shared C++17 generator core (dihedral keys, `completedDepth` BFS, min-depth-before-filter, ablation, JSON writer) |
 
 After regenerating any book, run `npm run check` to verify exact `opt` minimality, 8-symmetry dihedral uniqueness, and content hashes across all 5,750 levels.
