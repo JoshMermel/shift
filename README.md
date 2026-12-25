@@ -15,7 +15,7 @@ Swipe or use the keyboard to shift every unblocked dot in the same direction at 
 
 ## Highlights
 
-- **Thirteen original biomes** (*Caves, Ice, Forest, Temple, Desert, Swamp, Tide Pool, Mines, Lunar, Hive, Amber, Crystal,* and *Meadow*) with gentle Intro packs, crossover books, and bespoke Web Audio soundscapes.
+- **Three movement modes** (*Classic, Ice, Lunar*), **ten board gimmicks** (*Forest, Desert, Temple, Swamp, Tide Pool, Mines, Hive, Amber, Crystal, Meadow*), and **curated multi-gimmick hybrids** — every pack opens gently and ramps smoothly up, with bespoke Web Audio soundscapes.
 - **On-the-fly Custom Generator** running in a Web Worker, plus **live exact-optimal hints** from any board state.
 - **Installable offline PWA** with Auto/Light/Dark themes, color-blind shapes (`● ▲ ■ ◆ ★`), Vim keybindings, full undo/redo, and optional mobile micro-haptics.
 

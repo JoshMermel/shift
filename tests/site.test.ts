@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { allBooks } from '../src/data/biomes';
+import { allBooks, booksForMode, isHybridBook, isPureBaseBook } from '../src/data/biomes';
 import {
   getLevelProgress,
   migrateProgressToHashes,
@@ -210,10 +210,38 @@ describe('Content-hashed progress storage & legacy migration', () => {
       expect(slugs.has(book.slug), `duplicate slug: ${book.slug}`).toBe(false);
       slugs.add(book.slug);
     }
-    expect(slugs.size).toBe(88);
+    expect(slugs.size).toBe(36);
   });
 
-  it('all 7,825 campaign levels produce 7,825 distinct content hashes', () => {
+  it('3-tab movement picker partitions all 36 books cleanly with 3-tier pure rows and multi-gimmick-only hybrids', () => {
+    const classic = booksForMode('classic');
+    const ice = booksForMode('ice');
+    const lunar = booksForMode('lunar');
+    expect(classic.pure).toHaveLength(3);
+    expect(classic.biomes).toHaveLength(10);
+    expect(classic.hybrids).toHaveLength(7);
+    expect(ice.pure).toHaveLength(3);
+    expect(ice.biomes).toHaveLength(7);
+    expect(ice.hybrids).toHaveLength(0);
+    expect(lunar.pure).toHaveLength(3);
+    expect(lunar.biomes).toHaveLength(3);
+    expect(lunar.hybrids).toHaveLength(0);
+    const total =
+      classic.pure.length +
+      classic.biomes.length +
+      classic.hybrids.length +
+      ice.pure.length +
+      ice.biomes.length +
+      ice.hybrids.length +
+      lunar.pure.length +
+      lunar.biomes.length +
+      lunar.hybrids.length;
+    expect(total).toBe(36);
+    expect(allBooks.filter(isPureBaseBook)).toHaveLength(9);
+    expect(allBooks.filter(isHybridBook)).toHaveLength(7);
+  });
+
+  it('all 3,600 campaign levels produce 3,600 distinct content hashes', () => {
     const hashes = new Set<string>();
     for (const book of allBooks) {
       for (const lv of book.levels) {
@@ -223,10 +251,10 @@ describe('Content-hashed progress storage & legacy migration', () => {
         hashes.add(h);
       }
     }
-    expect(hashes.size).toBe(7825);
+    expect(hashes.size).toBe(3600);
   });
 
-  it('all 7,825 campaign levels are unique up to rotation, reflection, and color relabeling', () => {
+  it('all 3,600 campaign levels are unique up to rotation, reflection, and color relabeling', () => {
     const seen = new Map<string, string>();
     for (const book of allBooks) {
       for (const lv of book.levels) {
@@ -237,7 +265,7 @@ describe('Content-hashed progress storage & legacy migration', () => {
         seen.set(key, label);
       }
     }
-    expect(seen.size).toBe(7825);
+    expect(seen.size).toBe(3600);
   });
 
   it('migrates legacy bookId:levelId save keys to content hashes while preserving best moves & tier', () => {

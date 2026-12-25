@@ -1,9 +1,9 @@
 import {
   allBooks,
-  biomeName,
   bookBiomes,
+  bookDisplayTitle,
   bookPrimaryBiome,
-  booksInBiome,
+  booksForMode,
   cavesBooks,
   getBookById,
   getLevelInBook,
@@ -84,7 +84,7 @@ class ShiftApp {
   private active: ActivePuzzle = { kind: 'book', bookId: cavesBooks[0].id, levelId: 1 };
   private activeModal: ActiveModal = null;
   private modalReturnFocus: HTMLElement | null = null;
-  private pickerBiome: Biome | null = null;
+  private pickerMode: GameMode = 'classic';
   private browseNote: string | null = null;
 
   private progress: ProgressMap = loadProgress(allBooks);
@@ -139,7 +139,6 @@ class ShiftApp {
       this.cancelPendingGeneration();
       this.activeModal = null;
       this.modalReturnFocus = null;
-      this.pickerBiome = null;
       this.restoreFromHash();
     });
     this.restoreFromHash();
@@ -264,28 +263,21 @@ class ShiftApp {
     const def = this.defaultBookAndLevel();
     this.startLevel(def.bookId, def.levelId, 'replace');
 
-    const biomeHashMap: Record<string, Biome> = {
-      '#/caves': 'caves',
-      '#/classic': 'caves',
+    const modeHashMap: Record<string, GameMode> = {
+      '#/caves': 'classic',
+      '#/classic': 'classic',
       '#/ice': 'ice',
-      '#/forest': 'forest',
-      '#/temple': 'temple',
-      '#/volcano': 'temple',
-      '#/desert': 'desert',
-      '#/swamp': 'swamp',
-      '#/tidepool': 'tidepool',
-      '#/mines': 'mines',
       '#/lunar': 'lunar',
-      '#/hive': 'hive',
-      '#/amber': 'amber',
-      '#/crystal': 'crystal',
-      '#/meadow': 'meadow',
     };
+    const biomeSlugShortcut = hash.startsWith('#/') ? hash.slice(2) : '';
+    const directBook = allBooks.find((b) => b.slug === (biomeSlugShortcut === 'volcano' ? 'temple' : biomeSlugShortcut));
     if (hash === '#/custom') {
       this.openModal('custom');
-    } else if (hash in biomeHashMap) {
-      this.pickerBiome = biomeHashMap[hash];
+    } else if (hash in modeHashMap) {
+      this.pickerMode = modeHashMap[hash];
       this.openModal('books');
+    } else if (directBook) {
+      this.startLevel(directBook.id, this.savedLevelForBook(directBook.id), 'replace');
     }
   }
 
@@ -442,7 +434,6 @@ class ShiftApp {
     this.cancelPendingHint();
     this.activeModal = null;
     this.modalReturnFocus = null;
-    this.pickerBiome = null;
     this.browseNote = null;
     this.bookLevelMap[bookId] = levelId;
     saveBookLevel(bookId, levelId);
@@ -466,7 +457,6 @@ class ShiftApp {
     this.cancelPendingHint();
     this.activeModal = null;
     this.modalReturnFocus = null;
-    this.pickerBiome = null;
     this.customPuzzle = result;
     this.customCounter++;
     this.customBest = null;
@@ -916,13 +906,15 @@ class ShiftApp {
       return;
     }
     const book = getBookById(this.active.bookId);
-    const biomeBooks = booksInBiome(bookPrimaryBiome(book));
-    const bookIdx = biomeBooks.findIndex((b) => b.id === book.id);
+    const { pure, biomes, hybrids } = booksForMode(book.mode);
+    const modeBooks = [...pure, ...biomes, ...hybrids];
+    const bookIdx = modeBooks.findIndex((b) => b.id === book.id);
     if (this.active.levelId < book.levels.length) {
       this.startLevel(this.active.bookId, this.active.levelId + 1, 'replace');
-    } else if (bookIdx >= 0 && bookIdx + 1 < biomeBooks.length) {
-      this.startLevel(biomeBooks[bookIdx + 1].id, 1, 'replace');
+    } else if (bookIdx >= 0 && bookIdx + 1 < modeBooks.length) {
+      this.startLevel(modeBooks[bookIdx + 1].id, 1, 'replace');
     } else {
+      this.pickerMode = book.mode;
       this.openModal('books');
     }
   }
@@ -951,7 +943,6 @@ class ShiftApp {
     const restoreEl = this.modalReturnFocus;
     this.modalReturnFocus = null;
     this.activeModal = null;
-    this.pickerBiome = null;
     this.browseNote = null;
     this.syncModalVisibility(false);
     if (this.winOverlayOpen) {
@@ -990,27 +981,17 @@ class ShiftApp {
     const body = this.root.querySelector<HTMLElement>('[data-book-picker-body]');
     if (!body) return;
     renderBookPickerBody(body, this.root.querySelector<HTMLElement>('[data-book-picker-title]'), {
-      pickerBiome: this.pickerBiome,
+      pickerMode: this.pickerMode,
       currentBookId: this.active.kind === 'book' ? this.active.bookId : null,
       isCustomActive: this.active.kind === 'custom',
       progress: this.progress,
-      onPickBiome: (biome) => {
-        this.pickerBiome = biome;
+      onPickMode: (mode) => {
+        this.pickerMode = mode;
         this.refreshBookPickerBody();
-        body.querySelector<HTMLElement>('[data-picker-back]')?.focus();
+        body.scrollTop = 0;
       },
       onPickCustom: () => {
-        this.pickerBiome = null;
         this.openModal('custom');
-      },
-      onBack: () => {
-        const prevBiome = this.pickerBiome;
-        this.pickerBiome = null;
-        this.refreshBookPickerBody();
-        const target =
-          (prevBiome ? body.querySelector<HTMLElement>(`[data-pick-biome="${prevBiome}"]`) : null) ??
-          body.querySelector<HTMLElement>('[data-pick-biome]');
-        target?.focus();
       },
       onChooseBook: (nextBookId) => {
         if (this.active.kind === 'book' && this.active.bookId === nextBookId) this.closeModals();
@@ -1141,14 +1122,6 @@ class ShiftApp {
   private bindKeyboard(): void {
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        if (this.activeModal === 'books' && this.pickerBiome !== null) {
-          const prevBiome = this.pickerBiome;
-          this.pickerBiome = null;
-          this.refreshBookPickerBody();
-          const body = this.root.querySelector<HTMLElement>('[data-book-picker-body]');
-          body?.querySelector<HTMLElement>(`[data-pick-biome="${prevBiome}"]`)?.focus();
-          return;
-        }
         if (this.anyModalOpen()) {
           this.closeModals();
           return;
@@ -1303,7 +1276,7 @@ class ShiftApp {
     if (this.active.kind === 'book') {
       const book = getBookById(this.active.bookId);
       const level = getLevelInBook(this.active.bookId, this.active.levelId);
-      bookBtnLabel = `${biomeName(bookPrimaryBiome(book))} · ${book.name}`;
+      bookBtnLabel = bookDisplayTitle(book);
 
       const prevDisabled = level.id <= 1 ? 'disabled' : '';
       const nextDisabled = level.id >= book.levels.length ? 'disabled' : '';
@@ -1332,7 +1305,9 @@ class ShiftApp {
       const hasSprings = Boolean(level.springs && level.springs.length > 0);
       const modePrefix = book.mode === 'ice' ? 'Dots slide · ' : book.mode === 'lunar' ? 'Leap 2 · ' : '';
       if (isHive) {
-        if (hasLinks) {
+        if (hasAmber) {
+          ruleNote = 'Steer empty gaps · seated dots lock as walls';
+        } else if (hasLinks) {
           ruleNote =
             book.mode === 'ice'
               ? 'Dots slide · align 2 gaps for vine pair'
@@ -1347,7 +1322,10 @@ class ShiftApp {
                 ? 'Leap 2 · steer empty gaps'
                 : 'Steer empty gaps to shift colored dots';
         }
-      } else if (hasLinks && hasCracked) ruleNote = 'Linked dots · bricks break on impact';
+      } else if (hasSprings && hasPads) ruleNote = 'Springs vault over sunk lily pads';
+      else if (hasAmber && hasCracked) ruleNote = 'Bricks shatter · seated dots lock as walls';
+      else if (hasAmber && hasBoulders) ruleNote = 'Shove boulders · seated dots lock as walls';
+      else if (hasLinks && hasCracked) ruleNote = 'Linked dots · bricks break on impact';
       else if (hasNeutral && hasCracked) ruleNote = '○ has no goal · bricks break on impact';
       else if (hasBoulders && hasCurrents) ruleNote = 'Push boulders · currents sweep dots & boulders';
       else if (hasNeutral) ruleNote = `${modePrefix}○ has no goal`;
@@ -1362,11 +1340,16 @@ class ShiftApp {
       else if (hasBoulders) ruleNote = `${modePrefix}shove boulders 1 cell`;
       else if (hasAmber) ruleNote = `${modePrefix}seated dots lock as walls`;
       else if (hasMirrors)
-        ruleNote = book.mode === 'ice' ? 'Slide & ricochet 90° off mirrors' : 'Mirrors deflect dots 90°';
+        ruleNote =
+          book.mode === 'ice'
+            ? 'Slide & ricochet 90° off mirrors'
+            : book.mode === 'lunar'
+              ? 'Leap 2 · bend 90° through mirrors'
+              : 'Mirrors deflect dots 90°';
       else if (hasSprings) ruleNote = `${modePrefix}springs fling dots 2 spaces over obstacles`;
       else if (book.mode === 'ice') ruleNote = 'Dots slide to walls';
       else if (book.mode === 'lunar') ruleNote = 'Dots leap 2 spaces until clipped';
-      else if (book.id === 901) ruleNote = 'Shift all dots onto matching squares';
+      else if (book.slug === 'caves-starter') ruleNote = 'Shift all dots onto matching squares';
     } else if (this.customPuzzle) {
       const p = this.customParams;
       bookBtnLabel = `Custom #${this.customCounter}`;
@@ -1463,7 +1446,7 @@ class ShiftApp {
 
     this.root.querySelector('[data-open-settings]')?.addEventListener('click', () => this.openModal('settings'));
     this.root.querySelector('[data-open-books]')?.addEventListener('click', () => {
-      this.pickerBiome = null;
+      this.pickerMode = ctx.mode;
       this.openModal('books');
     });
     this.root.querySelector('[data-open-browse]')?.addEventListener('click', () => this.openModal('browse'));

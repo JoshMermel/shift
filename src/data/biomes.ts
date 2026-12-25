@@ -131,6 +131,8 @@ export const BIOMES: readonly BiomeMeta[] = [
   },
 ];
 
+const MOVEMENT_BIOMES = new Set<Biome>(['caves', 'ice', 'lunar']);
+
 export function modeToDefaultBiome(mode: GameMode): Biome {
   if (mode === 'ice') return 'ice';
   if (mode === 'lunar') return 'lunar';
@@ -149,6 +151,73 @@ export function bookBiomes(book: BookData): Biome[] {
     }
   }
   return list;
+}
+
+/** Non-movement gimmick biomes active in this book (empty for Pure Caves/Ice/Lunar). */
+export function gimmickBiomesOf(book: BookData): Biome[] {
+  return bookBiomes(book).filter((b) => !MOVEMENT_BIOMES.has(b));
+}
+
+/** True for Pure Caves / Pure Ice / Pure Lunar 3-tier books (Starter / Standard / Master). */
+export function isPureBaseBook(book: BookData): boolean {
+  return gimmickBiomesOf(book).length === 0;
+}
+
+/** True strictly when a book combines 2+ non-movement gimmicks (e.g. Meadow + Swamp). */
+export function isHybridBook(book: BookData): boolean {
+  return gimmickBiomesOf(book).length >= 2;
+}
+
+export function bookDisplayTitle(book: BookData): string {
+  if (isPureBaseBook(book)) {
+    return `${biomeName(bookPrimaryBiome(book))} · ${book.name}`;
+  }
+  return book.name;
+}
+
+const GIMMICK_ORDER: readonly Biome[] = [
+  'forest',
+  'desert',
+  'temple',
+  'swamp',
+  'tidepool',
+  'mines',
+  'hive',
+  'amber',
+  'crystal',
+  'meadow',
+];
+
+const HYBRID_ORDER: readonly string[] = [
+  'lily-springs',
+  'river-quarry',
+  'sealed-ruins',
+  'gilded-quarry',
+  'royal-jelly',
+  'overgrown-ruins',
+  'dusty-ruins',
+];
+
+export function booksForMode(mode: GameMode): {
+  pure: BookData[];
+  biomes: BookData[];
+  hybrids: BookData[];
+} {
+  const inMode = allBooks.filter((b) => b.mode === mode);
+  const pure = inMode.filter(isPureBaseBook);
+  const biomes = inMode
+    .filter((b) => gimmickBiomesOf(b).length === 1)
+    .sort((a, b) => {
+      const ia = GIMMICK_ORDER.indexOf(gimmickBiomesOf(a)[0]);
+      const ib = GIMMICK_ORDER.indexOf(gimmickBiomesOf(b)[0]);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+    });
+  const hybrids = inMode.filter(isHybridBook).sort((a, b) => {
+    const ia = HYBRID_ORDER.indexOf(a.slug);
+    const ib = HYBRID_ORDER.indexOf(b.slug);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+  });
+  return { pure, biomes, hybrids };
 }
 
 export function booksInBiome(biome: Biome): BookData[] {

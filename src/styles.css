@@ -1509,12 +1509,122 @@ h1 {
   border-bottom: none;
 }
 
-/* Book Picker Modal */
+/* Book Picker Modal (3 Movement Tabs + Base 3-Tier Row + 1-Click Biomes & Hybrids) */
+.bp-mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.bp-mode-tab {
+  padding: 7px 6px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-dim);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  text-align: center;
+}
+
+.bp-mode-tab:hover {
+  color: var(--text);
+}
+
+.bp-mode-tab.is-active {
+  background: var(--surface);
+  border-color: var(--text);
+  color: var(--text);
+}
+
+.bp-mode-tab-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.bp-mode-tab-sub {
+  font-size: 0.7rem;
+  opacity: 0.82;
+}
+
+.bp-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bp-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bp-section-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-dim);
+}
+
+.bp-section-sub {
+  font-size: 0.72rem;
+  color: var(--text-dim);
+}
+
+.bp-tiers {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.bp-tier-card {
+  text-align: left;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.bp-tier-card:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
+.bp-tier-card.is-current {
+  border-color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--text);
+}
+
+.bp-tier-name {
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.bp-tier-sub {
+  font-size: 0.74rem;
+  color: var(--text-dim);
+}
+
 .bp-summary {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  font-size: 0.82rem;
+  gap: 6px;
+  font-size: 0.78rem;
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
 }
@@ -1530,15 +1640,22 @@ h1 {
   gap: 8px;
 }
 
+@media (max-width: 440px) {
+  .bp-cards {
+    grid-template-columns: 1fr;
+  }
+}
+
 .bp-card {
   text-align: left;
-  padding: 12px;
+  padding: 11px 12px;
   border-radius: 8px;
   background: var(--bg);
   border: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
 }
 
 .bp-card:hover {
@@ -1551,32 +1668,60 @@ h1 {
   box-shadow: inset 0 0 0 1px var(--text);
 }
 
-.bp-card-full {
-  grid-column: 1 / -1;
+.bp-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .bp-card-head {
   display: flex;
   align-items: center;
   gap: 7px;
+  min-width: 0;
 }
 
 .bp-card-name {
-  font-size: 0.94rem;
+  font-size: 0.9rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bp-card-count {
+  font-size: 0.74rem;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.bp-card-count.is-done,
+.bp-card-meta.is-done {
+  color: var(--text);
   font-weight: 700;
 }
 
 .bp-card-blurb {
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   color: var(--text-dim);
-  line-height: 1.3;
+  line-height: 1.32;
 }
 
 .bp-card-meta {
   margin-top: 3px;
-  font-size: 0.76rem;
+  font-size: 0.74rem;
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
+}
+
+.bp-dual-swatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
 }
 
 .bp-swatch {
@@ -1585,6 +1730,12 @@ h1 {
   border-radius: 3px;
   flex-shrink: 0;
   border: 1px solid rgba(0, 0, 0, 0.25);
+}
+
+.bp-swatch-sm {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
 }
 
 .bp-swatch-caves    { background: #52525b; }
@@ -1601,13 +1752,24 @@ h1 {
 .bp-swatch-crystal  { background: #9b7bf7; }
 .bp-swatch-meadow   { background: #84cc16; }
 
-.bp-section-label {
-  font-size: 0.72rem;
+.bp-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.bp-custom-btn {
+  font-size: 0.8rem;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-dim);
-  margin-top: 2px;
+}
+
+.bp-custom-btn.is-current {
+  border-color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--text);
 }
 
 .bp-drill-head {

@@ -1,9 +1,14 @@
-import { BIOMES, allBooks, biomeName, bookBiomes, bookPrimaryBiome, booksInBiome, getBookById } from '../data/biomes';
+import {
+  allBooks,
+  bookDisplayTitle,
+  booksForMode,
+  gimmickBiomesOf,
+  modeToDefaultBiome,
+} from '../data/biomes';
 import { maxTotalPawnsForParams, normalizeCustomParams } from '../engine/generator';
 import { tierBadgeText } from '../engine/scoring';
 import { getLevelProgress, type ProgressMap } from '../engine/storage';
 import type {
-  Biome,
   BookData,
   CustomGenParams,
   GameMode,
@@ -108,9 +113,9 @@ export function renderSettingsModalShell(settings: SettingsState, open: boolean)
 export function renderBookPickerModalShell(open: boolean): string {
   return `
     <div class="modal-backdrop ${open ? 'visible' : ''}" data-book-modal aria-hidden="${!open}" ${open ? '' : 'inert'}>
-      <div class="modal-card modal-card-wide" role="dialog" aria-modal="true" aria-label="Choose a biome">
+      <div class="modal-card modal-card-wide" role="dialog" aria-modal="true" aria-label="Choose a pack">
         <div class="modal-header">
-          <h3 data-book-picker-title>Choose a biome</h3>
+          <h3 data-book-picker-title>Choose a pack</h3>
           <button type="button" class="text-btn" data-close-modal>Done</button>
         </div>
         <div class="modal-scroll" data-book-picker-body></div>
@@ -119,159 +124,178 @@ export function renderBookPickerModalShell(open: boolean): string {
   `;
 }
 
+const PICKER_MODES: readonly { id: GameMode; label: string; sub: string; swatch: string }[] = [
+  { id: 'classic', label: 'Classic', sub: 'Shift 1 step', swatch: 'caves' },
+  { id: 'ice', label: 'Ice', sub: 'Slide until blocked', swatch: 'ice' },
+  { id: 'lunar', label: 'Lunar', sub: 'Leap 2 spaces', swatch: 'lunar' },
+];
+
 export function renderBookPickerBody(
   body: HTMLElement,
   titleEl: HTMLElement | null,
   opts: {
-    pickerBiome: Biome | null;
+    pickerMode: GameMode;
     currentBookId: number | null;
     isCustomActive: boolean;
     progress: ProgressMap;
-    onPickBiome: (biome: Biome) => void;
+    onPickMode: (mode: GameMode) => void;
     onPickCustom: () => void;
-    onBack: () => void;
     onChooseBook: (bookId: number) => void;
   }
 ): void {
   if (titleEl) {
-    titleEl.textContent = opts.pickerBiome === null ? 'Choose a biome' : 'Choose a book';
+    titleEl.textContent = 'Choose a pack';
   }
-  const currentBiomes = opts.currentBookId !== null ? bookBiomes(getBookById(opts.currentBookId)) : [];
 
-  if (opts.pickerBiome === null) {
-    const totalAll = allBooks.reduce((s, b) => s + b.levels.length, 0);
-    let clearedAll = 0;
-    let trophiesAll = 0;
-    for (const b of allBooks) {
-      const st = computeBookStats(b, opts.progress);
-      clearedAll += st.cleared;
-      trophiesAll += st.trophies;
-    }
+  let clearedAll = 0;
+  let trophiesAll = 0;
+  for (const b of allBooks) {
+    const st = computeBookStats(b, opts.progress);
+    clearedAll += st.cleared;
+    trophiesAll += st.trophies;
+  }
 
-    const cardsHtml = BIOMES.map((bm) => {
-      const books = booksInBiome(bm.id);
-      const total = books.reduce((s, b) => s + b.levels.length, 0);
-      let cleared = 0;
-      let trophies = 0;
-      for (const b of books) {
-        const st = computeBookStats(b, opts.progress);
-        cleared += st.cleared;
-        trophies += st.trophies;
-      }
-      const isCurrent = currentBiomes.includes(bm.id);
-      const metaParts = [`${books.length} ${books.length === 1 ? 'book' : 'books'}`];
-      if (cleared > 0) metaParts.push(`${cleared}/${total} solved`);
-      if (trophies > 0) metaParts.push(`🏆 ${trophies}`);
+  const activeMode = PICKER_MODES.find((m) => m.id === opts.pickerMode) ?? PICKER_MODES[0];
+  const { pure, biomes, hybrids } = booksForMode(opts.pickerMode);
+  const baseSwatch = modeToDefaultBiome(opts.pickerMode);
+
+  const tabsHtml = PICKER_MODES.map((m) => {
+    const isSel = m.id === opts.pickerMode;
+    return `
+      <button type="button" role="tab" class="bp-mode-tab ${isSel ? 'is-active' : ''}" data-pick-mode="${m.id}" aria-selected="${isSel}">
+        <span class="bp-mode-tab-head">
+          <span class="bp-swatch bp-swatch-sm bp-swatch-${m.swatch}" aria-hidden="true"></span>
+          <span>${m.label}</span>
+        </span>
+        <span class="bp-mode-tab-sub">${m.sub}</span>
+      </button>
+    `;
+  }).join('');
+
+  const tiersHtml = pure
+    .map((book) => {
+      const st = computeBookStats(book, opts.progress);
+      const isCurrent = book.id === opts.currentBookId;
+      const doneClass = st.cleared >= book.levels.length ? ' is-done' : '';
+      const trophyPart = st.trophies > 0 ? ` · 🏆 ${st.trophies}` : '';
       return `
-        <button type="button" class="bp-card ${isCurrent ? 'is-current' : ''}" data-pick-biome="${bm.id}" ${isCurrent ? 'aria-current="true"' : ''}>
+        <button type="button" class="bp-tier-card ${isCurrent ? 'is-current' : ''}" data-choose-book="${book.id}" ${isCurrent ? 'aria-current="true"' : ''}>
           <div class="bp-card-head">
-            <span class="bp-swatch bp-swatch-${bm.id}" aria-hidden="true"></span>
-            <span class="bp-card-name">${bm.name}</span>
+            <span class="bp-swatch bp-swatch-sm bp-swatch-${baseSwatch}" aria-hidden="true"></span>
+            <span class="bp-tier-name">${escapeHtml(book.name)}</span>
           </div>
-          <div class="bp-card-blurb">${bm.blurb}</div>
-          <div class="bp-card-meta">${metaParts.join(' · ')}</div>
+          ${book.subtitle ? `<div class="bp-tier-sub">${escapeHtml(book.subtitle)}</div>` : ''}
+          <div class="bp-card-meta${doneClass}">${st.cleared}/${book.levels.length}${trophyPart}</div>
         </button>
       `;
-    }).join('');
+    })
+    .join('');
 
-    body.innerHTML = `
-      <div class="bp-summary">
-        <span><strong>${clearedAll}</strong> / ${totalAll} solved</span>
-        <span>·</span>
-        <span>🏆 <strong>${trophiesAll}</strong> perfect</span>
-      </div>
-      <div class="bp-cards">
-        ${cardsHtml}
-        <button type="button" class="bp-card bp-card-full ${opts.isCustomActive ? 'is-current' : ''}" data-pick-custom>
-          <div class="bp-card-head">
-            <span class="bp-card-name">Custom Generator</span>
-          </div>
-          <div class="bp-card-blurb">Build a fresh puzzle on demand — mix physics, gimmicks, size, dots, and length.</div>
-        </button>
-      </div>
-    `;
-
-    body.querySelectorAll<HTMLButtonElement>('[data-pick-biome]').forEach((btn) => {
-      btn.addEventListener('click', () => opts.onPickBiome(btn.dataset.pickBiome as Biome));
-    });
-    body.querySelector('[data-pick-custom]')?.addEventListener('click', opts.onPickCustom);
-    return;
-  }
-
-  const bm = BIOMES.find((b) => b.id === opts.pickerBiome)!;
-  const books = booksInBiome(bm.id);
-  const coreBooks = books.filter((b) => bookBiomes(b).length === 1);
-  const crossoverBooks = books.filter((b) => bookBiomes(b).length > 1);
-  const total = books.reduce((s, b) => s + b.levels.length, 0);
-  let cleared = 0;
-  let trophies = 0;
-  for (const b of books) {
-    const st = computeBookStats(b, opts.progress);
-    cleared += st.cleared;
-    trophies += st.trophies;
-  }
-
-  const renderBookRow = (book: BookData) => {
+  const renderGimmickCard = (book: BookData) => {
     const st = computeBookStats(book, opts.progress);
     const isCurrent = book.id === opts.currentBookId;
-    const biomes = bookBiomes(book);
-    const hybridTag =
-      biomes.length > 1
-        ? `<span class="bp-hybrid-tag">${escapeHtml(biomes.map((id) => biomeName(id)).join(' + '))}</span>`
-        : '';
-    const trophyStr = st.trophies > 0 ? `<span class="book-trophies">🏆 ${st.trophies}</span>` : '';
-    const countDone = st.cleared >= book.levels.length ? ' is-done' : '';
+    const gBiomes = gimmickBiomesOf(book);
+    const swatchId = gBiomes[0] ?? baseSwatch;
+    const doneClass = st.cleared >= book.levels.length ? ' is-done' : '';
+    const countText = `${st.cleared}/${book.levels.length}${st.trophies > 0 ? ` · 🏆 ${st.trophies}` : ''}`;
     return `
-      <button type="button" class="bp-book ${isCurrent ? 'is-current' : ''}" data-choose-book="${book.id}" ${isCurrent ? 'aria-current="true"' : ''}>
-        <div class="bp-book-main">
-          <div class="bp-book-title-row">
-            <span class="bp-book-title">${escapeHtml(book.name)}</span>
-            ${hybridTag}
+      <button type="button" class="bp-card ${isCurrent ? 'is-current' : ''}" data-choose-book="${book.id}" ${isCurrent ? 'aria-current="true"' : ''}>
+        <div class="bp-card-top">
+          <div class="bp-card-head">
+            <span class="bp-swatch bp-swatch-${swatchId}" aria-hidden="true"></span>
+            <span class="bp-card-name">${escapeHtml(book.name)}</span>
           </div>
-          ${book.subtitle ? `<div class="bp-book-sub">${escapeHtml(book.subtitle)}</div>` : ''}
+          <span class="bp-card-count${doneClass}">${countText}</span>
         </div>
-        <div class="book-row-right">
-          ${trophyStr}
-          <span class="book-count${countDone}">${st.cleared}/${book.levels.length}</span>
-        </div>
+        ${book.subtitle ? `<div class="bp-card-blurb">${escapeHtml(book.subtitle)}</div>` : ''}
       </button>
     `;
   };
 
-  const coreHtml = coreBooks.length > 0 ? `<div class="bp-list">${coreBooks.map(renderBookRow).join('')}</div>` : '';
-  const crossoverHtml =
-    crossoverBooks.length > 0
+  const renderHybridCard = (book: BookData) => {
+    const st = computeBookStats(book, opts.progress);
+    const isCurrent = book.id === opts.currentBookId;
+    const gBiomes = gimmickBiomesOf(book);
+    const doneClass = st.cleared >= book.levels.length ? ' is-done' : '';
+    const countText = `${st.cleared}/${book.levels.length}${st.trophies > 0 ? ` · 🏆 ${st.trophies}` : ''}`;
+    const swatches = gBiomes
+      .map((id) => `<span class="bp-swatch bp-swatch-sm bp-swatch-${id}" aria-hidden="true"></span>`)
+      .join('');
+    return `
+      <button type="button" class="bp-card ${isCurrent ? 'is-current' : ''}" data-choose-book="${book.id}" ${isCurrent ? 'aria-current="true"' : ''}>
+        <div class="bp-card-top">
+          <div class="bp-card-head">
+            <span class="bp-dual-swatch" aria-hidden="true">${swatches}</span>
+            <span class="bp-card-name">${escapeHtml(book.name)}</span>
+          </div>
+          <span class="bp-card-count${doneClass}">${countText}</span>
+        </div>
+        ${book.subtitle ? `<div class="bp-card-blurb">${escapeHtml(book.subtitle)}</div>` : ''}
+      </button>
+    `;
+  };
+
+  const hybridsHtml =
+    hybrids.length > 0
       ? `
-        <div class="bp-section-label">Crossovers</div>
-        <div class="bp-list">${crossoverBooks.map(renderBookRow).join('')}</div>
+        <div class="bp-section">
+          <div class="bp-section-head">
+            <span class="bp-section-label">Hybrids</span>
+            <span class="bp-section-sub">Two gimmicks combined</span>
+          </div>
+          <div class="bp-cards">
+            ${hybrids.map(renderHybridCard).join('')}
+          </div>
+        </div>
       `
       : '';
 
   body.innerHTML = `
-    <div class="bp-drill-head">
-      <button type="button" class="text-btn bp-back" data-picker-back>← All biomes</button>
-      <div class="bp-drill-info">
-        <div class="bp-drill-title">
-          <span class="bp-swatch bp-swatch-${bm.id}" aria-hidden="true"></span>
-          <span>${bm.name}</span>
-        </div>
-        <div class="bp-drill-sub">${bm.rule}</div>
+    <div class="bp-mode-tabs" role="tablist" aria-label="Movement mode">
+      ${tabsHtml}
+    </div>
+
+    <div class="bp-section">
+      <div class="bp-section-head">
+        <span class="bp-section-label">${activeMode.label} · Pure</span>
+        <span class="bp-section-sub">${activeMode.sub}</span>
+      </div>
+      <div class="bp-tiers">
+        ${tiersHtml}
       </div>
     </div>
-    <div class="bp-summary">
-      <span><strong>${cleared}</strong> / ${total} solved</span>
-      <span>·</span>
-      <span>🏆 <strong>${trophies}</strong> perfect</span>
+
+    <div class="bp-section">
+      <div class="bp-section-head">
+        <span class="bp-section-label">Biomes</span>
+        <span class="bp-section-sub">${opts.pickerMode === 'classic' ? 'Each starts gentle and ramps up' : `${activeMode.label} + biome gimmick`}</span>
+      </div>
+      <div class="bp-cards">
+        ${biomes.map(renderGimmickCard).join('')}
+      </div>
     </div>
-    ${coreHtml}
-    ${crossoverHtml}
+
+    ${hybridsHtml}
+
+    <div class="bp-footer">
+      <div class="bp-summary">
+        <span>${allBooks.length} books</span>
+        <span>·</span>
+        <span><strong>${clearedAll}</strong> solved</span>
+        <span>·</span>
+        <span>🏆 <strong>${trophiesAll}</strong></span>
+      </div>
+      <button type="button" class="text-btn bp-custom-btn ${opts.isCustomActive ? 'is-current' : ''}" data-pick-custom>Custom Generator →</button>
+    </div>
   `;
 
-  body.scrollTop = 0;
-  body.querySelector('[data-picker-back]')?.addEventListener('click', opts.onBack);
+  body.querySelectorAll<HTMLButtonElement>('[data-pick-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => opts.onPickMode(btn.dataset.pickMode as GameMode));
+  });
   body.querySelectorAll<HTMLButtonElement>('[data-choose-book]').forEach((btn) => {
     btn.addEventListener('click', () => opts.onChooseBook(Number(btn.dataset.chooseBook)));
   });
+  body.querySelector('[data-pick-custom]')?.addEventListener('click', opts.onPickCustom);
 }
 
 export function renderBrowseModalShell(open: boolean): string {
@@ -303,7 +327,7 @@ export function renderBrowseBody(
   const { book, currentLevelId, progress, note } = opts;
   const st = computeBookStats(book, progress);
   if (titleEl) {
-    titleEl.textContent = `${biomeName(bookPrimaryBiome(book))} · ${book.name}`;
+    titleEl.textContent = bookDisplayTitle(book);
   }
 
   const tiles = book.levels

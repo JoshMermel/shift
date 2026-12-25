@@ -57,39 +57,38 @@ const allBooks: BookData[] = [
   ...meadowCampaign.books,
 ];
 
-describe('SHIFT 13-biome campaign integrity (88 books · 7,825 levels)', () => {
-  it('contains 88 unique-ID books across 13 biomes (13 Intro × 25 + 75 main × 100 = 7,825 total)', () => {
-    expect(cavesCampaign.books).toHaveLength(8);
-    expect(iceCampaign.books).toHaveLength(13);
-    expect(forestCampaign.books).toHaveLength(5);
-    expect(templeCampaign.books).toHaveLength(3);
-    expect(desertCampaign.books).toHaveLength(5);
-    expect(swampCampaign.books).toHaveLength(4);
-    expect(tidePoolCampaign.books).toHaveLength(3);
-    expect(minesCampaign.books).toHaveLength(4);
-    expect(lunarCampaign.books).toHaveLength(12);
-    expect(hiveCampaign.books).toHaveLength(10);
-    expect(amberCampaign.books).toHaveLength(7);
-    expect(crystalCampaign.books).toHaveLength(7);
-    expect(meadowCampaign.books).toHaveLength(7);
-    expect(allBooks).toHaveLength(88);
+describe('SHIFT 36-book streamlined campaign integrity (3,600 levels)', () => {
+  it('contains 36 unique-ID 100-level books across 3 movement modes and 13 biomes (3,600 total)', () => {
+    expect(cavesCampaign.books).toHaveLength(3);
+    expect(iceCampaign.books).toHaveLength(5);
+    expect(forestCampaign.books).toHaveLength(2);
+    expect(templeCampaign.books).toHaveLength(2);
+    expect(desertCampaign.books).toHaveLength(2);
+    expect(swampCampaign.books).toHaveLength(2);
+    expect(tidePoolCampaign.books).toHaveLength(1);
+    expect(minesCampaign.books).toHaveLength(2);
+    expect(lunarCampaign.books).toHaveLength(3);
+    expect(hiveCampaign.books).toHaveLength(4);
+    expect(amberCampaign.books).toHaveLength(5);
+    expect(crystalCampaign.books).toHaveLength(3);
+    expect(meadowCampaign.books).toHaveLength(2);
+    expect(allBooks).toHaveLength(36);
 
     const seenIds = new Set<number>();
     let total = 0;
     for (const book of allBooks) {
       expect(seenIds.has(book.id)).toBe(false);
       seenIds.add(book.id);
-      const isIntro = book.id >= 901 && book.id <= 913;
-      expect(book.levels).toHaveLength(isIntro ? 25 : 100);
+      expect(book.levels).toHaveLength(100);
       expect(book.size, `book ${book.id} size`).toBe(book.levels[0].size);
       const inferredColors = new Set(book.levels[0].goals.map((g) => g[0])).size;
       expect(book.colors, `book ${book.id} colors`).toBe(inferredColors);
       total += book.levels.length;
     }
-    expect(total).toBe(7825);
+    expect(total).toBe(3600);
   });
 
-  it('live optimal hint solver matches stored `opt` across all 88 books', () => {
+  it('live optimal hint solver matches stored `opt` across all 36 books', () => {
     for (const book of allBooks) {
       for (const lv of book.levels) {
         let pawns = createInitialPawns(lv);
@@ -114,7 +113,7 @@ describe('SHIFT 13-biome campaign integrity (88 books · 7,825 levels)', () => {
     }
   }, 60000);
 
-  it('every single level across all 88 books solves in exact `opt` moves', () => {
+  it('every single level across all 36 books solves in exact `opt` moves', () => {
     for (const book of allBooks) {
       for (const lv of book.levels) {
         let pawns = createInitialPawns(lv);
@@ -153,7 +152,7 @@ describe('SHIFT 13-biome campaign integrity (88 books · 7,825 levels)', () => {
     }
   });
 
-  it('live optimal hint solver solves off-path states across all 88 books (including Lunar, Hive & all crossovers)', () => {
+  it('live optimal hint solver solves off-path states across all 36 books (including Lunar, Hive & all hybrids)', () => {
     for (const book of allBooks) {
       const lv = book.levels[20];
       let pawns = createInitialPawns(lv);
@@ -325,7 +324,7 @@ describe('SHIFT 13-biome campaign integrity (88 books · 7,825 levels)', () => {
     expect(blocked.nextPawns[1].pos).toBe(2);
 
     // 4. Campaign-wide invariant: ZERO current cycles & NO entity ever rests on an unblocked arrow
-    const tideBookIds = [907, 701, 702, 703, 804, 1006];
+    const tideBookIds = [701, 804];
     const dirDelta: Record<Direction, [number, number]> = { U: [-1, 0], D: [1, 0], L: [0, -1], R: [0, 1] };
     for (const bid of tideBookIds) {
       const book = allBooks.find((b) => b.id === bid)!;
@@ -396,8 +395,8 @@ describe('SHIFT 13-biome campaign integrity (88 books · 7,825 levels)', () => {
   });
 });
 
-describe('Desert & Neutral Dot double-ablation quality gate (9 books · 825 levels)', () => {
-  it('every Neutral Dot level (including Dusty Ruins 402, Mirage 1305 & Tumbleweed 1405) fails both removal and static-wall freeze ablations', () => {
+describe('Desert & Neutral Dot double-ablation quality gate (3 books · 300 levels)', () => {
+  it('every Neutral Dot level (Desert 401, Ice Neutral Dot 107 & Dusty Ruins 402) fails both removal and static-wall freeze ablations', () => {
     const checkRoving = (book: BookData) => {
       for (const lv of book.levels) {
         const coloredOnly = lv.pawns.filter(([c]) => c >= 0);
@@ -452,7 +451,7 @@ describe('Desert & Neutral Dot double-ablation quality gate (9 books · 825 leve
       }
     };
 
-    for (const id of [905, 9, 401, 107, 501, 402, 1008, 1305, 1405]) {
+    for (const id of [401, 107, 402]) {
       const book = allBooks.find((b) => b.id === id)!;
       expect(book).toBeDefined();
       checkRoving(book);
@@ -606,7 +605,7 @@ describe('Engine invariants, tri-state hints & stepLevel-only BFS differential v
   });
 
   it('hint solver agrees with independent stepLevel-only BFS across all 8 gimmick families & custom generator', () => {
-    const sampleBookIds = [3, 105, 201, 301, 304, 601, 603, 701, 703, 801, 803, 804, 402];
+    const sampleBookIds = [1, 101, 201, 301, 304, 601, 603, 701, 801, 804, 402, 1202, 1302, 1402];
     for (const id of sampleBookIds) {
       const book = allBooks.find((b) => b.id === id)!;
       const lv = book.levels[5];
@@ -681,8 +680,8 @@ describe('Engine invariants, tri-state hints & stepLevel-only BFS differential v
 });
 
 describe('Temple & Crumbling Bricks optimal hints after shattering a brick', () => {
-  it('live exact hints solve partially shattered states across all 7 Crumbling Bricks books (904, 301, 302, 303, 304, 402, 1007)', () => {
-    for (const id of [904, 301, 302, 303, 304, 402, 1007]) {
+  it('live exact hints solve partially shattered states across all 5 Crumbling Bricks books (301, 303, 304, 402, 1204)', () => {
+    for (const id of [301, 303, 304, 402, 1204]) {
       const book = allBooks.find((b) => b.id === id)!;
       expect(book).toBeDefined();
       const lv = book.levels[15];
@@ -1123,19 +1122,20 @@ describe('Composite human-difficulty scorer & Intro friendliness invariants', ()
     expect(compareDifficulty(dFriendly, dOpaque)).toBeLessThan(0);
   });
 
-  it('all 13 Intro books (325 levels) have zero Turn-1 soft-locks, gentle cliffs, and monotonic composite ranking', () => {
-    const intros = allBooks.filter((b) => b.id >= 901 && b.id <= 913);
-    expect(intros).toHaveLength(13);
-    for (const book of intros) {
+  it('all 13 gentle opening sets (levels 1–25 of Starter & Classic Biome books) have zero Turn-1 soft-locks, gentle cliffs, and monotonic composite ranking', () => {
+    const onboardingIds = [1, 101, 1001, 201, 401, 301, 601, 701, 801, 1101, 1202, 1302, 1402];
+    const onboarding = onboardingIds.map((id) => allBooks.find((b) => b.id === id)!);
+    expect(onboarding).toHaveLength(13);
+    for (const book of onboarding) {
       let prev = null as ReturnType<typeof computeDifficulty> | null;
-      for (const lv of book.levels) {
+      for (const lv of book.levels.slice(0, 25)) {
         const diff = computeDifficulty(lv, book.mode, 30000);
-        expect(diff.dead1, `Intro ${book.id} lv ${lv.id} must have 0 Turn-1 soft-locks`).toBe(0);
-        expect(diff.maxPen1, `Intro ${book.id} lv ${lv.id} Turn-1 penalty`).toBeLessThanOrEqual(4);
+        expect(diff.dead1, `Book ${book.id} lv ${lv.id} must have 0 Turn-1 soft-locks`).toBe(0);
+        expect(diff.maxPen1, `Book ${book.id} lv ${lv.id} Turn-1 penalty`).toBeLessThanOrEqual(4);
         if (prev) {
           expect(
             compareDifficulty(prev, diff),
-            `Intro ${book.id} lv ${lv.id - 1} (${prev.score}) -> lv ${lv.id} (${diff.score}) monotonic order`
+            `Book ${book.id} lv ${lv.id - 1} (${prev.score}) -> lv ${lv.id} (${diff.score}) monotonic order`
           ).toBeLessThanOrEqual(0);
         }
         prev = diff;
