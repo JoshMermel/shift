@@ -277,6 +277,9 @@ class ShiftApp {
       '#/mines': 'mines',
       '#/lunar': 'lunar',
       '#/hive': 'hive',
+      '#/amber': 'amber',
+      '#/crystal': 'crystal',
+      '#/meadow': 'meadow',
     };
     if (hash === '#/custom') {
       this.openModal('custom');
@@ -694,19 +697,34 @@ class ShiftApp {
 
     if (renderPlan.deferred) {
       const frames = renderPlan.deferredFrames ?? [renderPlan.deferred];
+      const kind = outcome.frameKind ?? 'drift';
       const moveIdx = this.historyIndex - 1;
       this.boardView?.updatePawns(renderPlan.immediate.pawns, outcome.blockedIds, dir, outcome.maxSlideCells);
       if (renderPlan.immediate.boulders) this.boardView?.updateBoulders(renderPlan.immediate.boulders);
       sound.playMove(moveIdx, false, ctx.biomes);
       if (outcome.pushedBoulders && outcome.pushedBoulders.length > 0) sound.playBoulderPush();
-      const beatMs = ctx.mode === 'ice' ? Math.min(200, 105 + outcome.maxSlideCells * 22) : 135;
-      const stepMs = 95;
+      const beatMs =
+        kind === 'spring'
+          ? 80
+          : kind === 'mirror'
+            ? ctx.mode === 'ice'
+              ? 105
+              : 85
+            : ctx.mode === 'ice'
+              ? Math.min(200, 105 + outcome.maxSlideCells * 22)
+              : 135;
+      const stepMs = kind === 'mirror' ? 90 : 95;
       const totalDriftMs = beatMs + (frames.length - 1) * stepMs;
       const playFrame = (idx: number): void => {
         const frame = frames[idx];
-        this.boardView?.updatePawns(frame.pawns, [], null, 1);
+        this.boardView?.updatePawns(frame.pawns, [], null, kind === 'spring' ? 2 : 1);
         if (frame.boulders) this.boardView?.updateBoulders(frame.boulders);
-        if (idx === 0 && !outcome.solved) {
+        if (kind === 'spring' && idx === 0) {
+          if (outcome.sprungIds) this.boardView?.animateSpringHop(outcome.sprungIds);
+          if (!outcome.solved) sound.playSpring();
+        } else if (kind === 'mirror') {
+          if (!outcome.solved) sound.playMirrorBounce(idx);
+        } else if (idx === 0 && !outcome.solved) {
           sound.playDrift(ctx.biomes);
         }
         if (idx + 1 < frames.length) {
@@ -744,7 +762,8 @@ class ShiftApp {
       const shattered = Boolean(outcome.brokenCracked && outcome.brokenCracked.length > 0);
       const sunk = Boolean(outcome.sunkPads && outcome.sunkPads.length > 0);
       const pushed = Boolean(outcome.pushedBoulders && outcome.pushedBoulders.length > 0);
-      sound.playMove(this.historyIndex - 1, newlySeated, ctx.biomes);
+      const amberLocked = Boolean(outcome.lockedIds && outcome.lockedIds.length > 0);
+      sound.playMove(this.historyIndex - 1, newlySeated && !amberLocked, ctx.biomes);
       if (shattered) {
         sound.playShatter();
         haptics.shatter();
@@ -753,6 +772,9 @@ class ShiftApp {
         haptics.seated();
       } else if (pushed) {
         sound.playBoulderPush();
+        haptics.seated();
+      } else if (amberLocked) {
+        sound.playAmberLock();
         haptics.seated();
       } else if (newlySeated) {
         haptics.seated();
@@ -1307,6 +1329,9 @@ class ShiftApp {
       const hasPads = Boolean(level.pads && level.pads.length > 0);
       const hasCurrents = Boolean(level.currents && level.currents.length > 0);
       const hasBoulders = Boolean(level.boulders && level.boulders.length > 0);
+      const hasAmber = Boolean(level.amber);
+      const hasMirrors = Boolean(level.mirrors && level.mirrors.length > 0);
+      const hasSprings = Boolean(level.springs && level.springs.length > 0);
       const modePrefix = book.mode === 'ice' ? 'Dots slide · ' : book.mode === 'lunar' ? 'Leap 2 · ' : '';
       if (isHive) {
         if (hasLinks) {
@@ -1337,6 +1362,10 @@ class ShiftApp {
       else if (hasPads) ruleNote = `${modePrefix}pads sink when left`;
       else if (hasCurrents) ruleNote = `${modePrefix}currents sweep dots along arrows`;
       else if (hasBoulders) ruleNote = `${modePrefix}shove boulders 1 cell`;
+      else if (hasAmber) ruleNote = `${modePrefix}seated dots lock as walls`;
+      else if (hasMirrors)
+        ruleNote = book.mode === 'ice' ? 'Slide & ricochet 90° off mirrors' : 'Mirrors deflect dots 90°';
+      else if (hasSprings) ruleNote = `${modePrefix}springs fling dots 2 spaces over obstacles`;
       else if (book.mode === 'ice') ruleNote = 'Dots slide to walls';
       else if (book.mode === 'lunar') ruleNote = 'Dots leap 2 spaces until clipped';
       else if (book.id === 901) ruleNote = 'Shift all dots onto matching squares';

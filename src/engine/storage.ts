@@ -32,6 +32,9 @@ const VALID_BIOMES = new Set<string>([
   'mines',
   'lunar',
   'hive',
+  'amber',
+  'crystal',
+  'meadow',
 ]);
 
 export function isValidRewardTier(tier: unknown): tier is RewardTier {
@@ -99,6 +102,19 @@ export function puzzleHash(level: LevelData, mode: GameMode): string {
         .sort()
         .join(',')
     : '';
+  const mirrorsStr =
+    level.mirrors && level.mirrors.length > 0
+      ? level.mirrors
+          .slice()
+          .sort((a, b) => a[0] - b[0])
+          .map(([cell, mk]) => `${cell}${mk}`)
+          .join(',')
+      : '';
+  const springsStr = numSort(level.springs);
+  const extraParts: string[] = [];
+  if (level.amber) extraParts.push('amber');
+  if (mirrorsStr) extraParts.push(`m:${mirrorsStr}`);
+  if (springsStr) extraParts.push(`s:${springsStr}`);
 
   const canonical = [
     mode,
@@ -111,6 +127,7 @@ export function puzzleHash(level: LevelData, mode: GameMode): string {
     linksStr,
     pawnsStr,
     goalsStr,
+    ...(extraParts.length > 0 ? [extraParts.join(';')] : []),
   ].join('|');
 
   const h1 = fnv1a32(canonical, 0x811c9dc5).toString(16).padStart(8, '0');

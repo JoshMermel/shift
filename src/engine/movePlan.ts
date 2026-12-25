@@ -42,7 +42,11 @@ export function planMoveRender(params: {
       }
     : undefined;
 
-  const hasDriftBeat = Boolean(outcome.midPawns && outcome.driftedIds && outcome.driftedIds.length > 0);
+  const hasDriftBeat = Boolean(
+    outcome.midPawns &&
+      ((outcome.driftedIds && outcome.driftedIds.length > 0) ||
+        (outcome.driftFrames && outcome.driftFrames.length > 0))
+  );
   const nextBoulders = outcome.nextBoulders ?? prevBoulders;
 
   if (!outcome.changed) {

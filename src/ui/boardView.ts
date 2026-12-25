@@ -1,5 +1,5 @@
 import { isGoalCellForColor } from '../engine/game';
-import type { Biome, Direction, GameMode, LevelData, PawnState } from '../engine/types';
+import type { Biome, Direction, GameMode, LevelData, MirrorKind, PawnState } from '../engine/types';
 import { getPalette } from './colors';
 
 const BUMP_OFFSET: Record<Direction, [number, number]> = {
@@ -35,6 +35,7 @@ export class BoardView {
   private pawnEls = new Map<number, HTMLDivElement>();
   private coloredPawnEls: { el: HTMLDivElement; color: number }[] = [];
   private coloredGoalEls: { el: HTMLDivElement; color: number }[] = [];
+  private goalCellByPos = new Map<number, HTMLDivElement>();
   private boulderEls: HTMLDivElement[] = [];
   private crackedEls = new Map<number, { tile: HTMLDivElement; rubble: HTMLDivElement }>();
   private crackedTimers: number[] = [];
@@ -120,6 +121,10 @@ export class BoardView {
     this.root.classList.toggle('biome-mines', primaryBiome === 'mines');
     this.root.classList.toggle('biome-lunar', primaryBiome === 'lunar');
     this.root.classList.toggle('biome-hive', primaryBiome === 'hive');
+    this.root.classList.toggle('biome-amber', primaryBiome === 'amber');
+    this.root.classList.toggle('biome-crystal', primaryBiome === 'crystal');
+    this.root.classList.toggle('biome-meadow', primaryBiome === 'meadow');
+    this.root.classList.toggle('has-amber', Boolean(level.amber));
     this.root.classList.toggle('has-forest', hasForest);
     this.root.classList.toggle('grid-large', size >= 7);
 
@@ -133,6 +138,9 @@ export class BoardView {
     if (level.pads && level.pads.length > 0) features.push('sinking lily pads');
     if (level.currents && level.currents.length > 0) features.push('water currents');
     if (level.boulders && level.boulders.length > 0) features.push('pushable boulder');
+    if (level.amber) features.push('amber lock-on-goal');
+    if (level.mirrors && level.mirrors.length > 0) features.push('crystal mirror deflectors');
+    if (level.springs && level.springs.length > 0) features.push('meadow spring tiles');
     if (neutralCount > 0) features.push(`${neutralCount} neutral dot${neutralCount === 1 ? '' : 's'}`);
     this.root.setAttribute('role', 'img');
     this.root.setAttribute(
@@ -144,6 +152,7 @@ export class BoardView {
     this.crackedEls.clear();
     this.padEls.clear();
     this.coloredGoalEls = [];
+    this.goalCellByPos.clear();
     const palette = getPalette(this.colorBlind);
     const wallSet = new Set(level.walls);
     const allCrackedSet = new Set(level.cracked ?? []);
@@ -151,6 +160,8 @@ export class BoardView {
     const allPadsSet = new Set(level.pads ?? []);
     const intactPadSet = new Set(intactPads ?? level.pads ?? []);
     const currentByPos = new Map<number, Direction>(level.currents ?? []);
+    const mirrorByPos = new Map<number, MirrorKind>(level.mirrors ?? []);
+    const springSet = new Set(level.springs ?? []);
     const goalColorByPos = new Map<number, number>();
     for (const [col, pos] of level.goals) {
       goalColorByPos.set(pos, col);
@@ -174,6 +185,7 @@ export class BoardView {
         cell.style.setProperty('--goal-bg', spec.goalBg);
         cell.style.setProperty('--goal-border', spec.goalBorder);
         this.coloredGoalEls.push({ el: cell, color: colIdx });
+        this.goalCellByPos.set(pos, cell);
         const pip = document.createElement('span');
         pip.className = 'goal-pip';
         cell.appendChild(pip);
@@ -251,6 +263,34 @@ export class BoardView {
           </svg>
         `;
         cell.appendChild(currEl);
+      }
+
+      const mirrorKind = mirrorByPos.get(pos);
+      if (mirrorKind) {
+        cell.classList.add('cell-mirror');
+        const mirEl = document.createElement('div');
+        mirEl.className = 'mirror-tile';
+        const lineCoords = mirrorKind === '/' ? 'x1="8" y1="32" x2="32" y2="8"' : 'x1="8" y1="8" x2="32" y2="32"';
+        mirEl.innerHTML = `
+          <svg viewBox="0 0 40 40" class="mirror-svg" aria-hidden="true">
+            <line ${lineCoords} stroke="currentColor" stroke-width="5.2" stroke-linecap="round" />
+          </svg>
+        `;
+        cell.appendChild(mirEl);
+      }
+
+      if (springSet.has(pos)) {
+        cell.classList.add('cell-spring');
+        const spEl = document.createElement('div');
+        spEl.className = 'spring-tile';
+        spEl.innerHTML = `
+          <svg viewBox="0 0 40 40" class="spring-svg" aria-hidden="true">
+            <line x1="9" y1="11" x2="31" y2="11" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" />
+            <path d="M12 15 L28 19.5 L12 24 L28 28.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+            <line x1="11" y1="31" x2="29" y2="31" stroke="currentColor" stroke-width="3" stroke-linecap="round" />
+          </svg>
+        `;
+        cell.appendChild(spEl);
       }
 
       this.gridEl.appendChild(cell);
@@ -362,6 +402,7 @@ export class BoardView {
           : 145;
     this.root.style.setProperty('--slide-ms', `${slideMs}ms`);
 
+    const lockedGoalPositions = new Set<number>();
     for (const p of pawns) {
       const el = this.pawnEls.get(p.id);
       if (!el) continue;
@@ -371,6 +412,9 @@ export class BoardView {
       el.style.setProperty('--row', String(r));
       const seated = isGoalCellForColor(this.level, p.pos, p.color);
       el.classList.toggle('is-seated', seated);
+      const amberLocked = Boolean(this.level.amber && seated);
+      el.classList.toggle('is-amber-locked', amberLocked);
+      if (amberLocked) lockedGoalPositions.add(p.pos);
 
       if (dir && blockedSet.has(p.id) && !this.reducedMotion()) {
         const disc = el.firstElementChild as HTMLElement | null;
@@ -386,6 +430,12 @@ export class BoardView {
             { duration: 150, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
           );
         }
+      }
+    }
+
+    if (this.level.amber) {
+      for (const [pos, gCell] of this.goalCellByPos.entries()) {
+        gCell.classList.toggle('is-amber-locked', lockedGoalPositions.has(pos));
       }
     }
 
@@ -408,6 +458,23 @@ export class BoardView {
           );
         }
       }
+    }
+  }
+
+  animateSpringHop(pawnIds: number[]): void {
+    if (this.reducedMotion()) return;
+    for (const id of pawnIds) {
+      const el = this.pawnEls.get(id);
+      const disc = el?.firstElementChild as HTMLElement | null;
+      if (!disc) continue;
+      disc.animate(
+        [
+          { transform: 'scale(0.86)' },
+          { transform: 'scale(1.26)', offset: 0.45 },
+          { transform: 'scale(1)' },
+        ],
+        { duration: 210, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+      );
     }
   }
 

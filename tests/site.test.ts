@@ -18,6 +18,8 @@ const DIR_TRANSFORM: Record<Direction, Direction[]> = {
   R: ['R', 'D', 'L', 'U', 'L', 'R', 'D', 'U'],
 };
 
+const MIRROR_FLIP_SYM = [false, true, false, true, true, true, false, false];
+
 function transformCell(pos: number, n: number, sym: number): number {
   const r = Math.floor(pos / n);
   const c = pos % n;
@@ -76,6 +78,18 @@ function dihedralCanonicalKey(level: LevelData, mode: GameMode): string {
             .join(',')
         : '';
 
+    const mirrors =
+      level.mirrors && level.mirrors.length > 0
+        ? level.mirrors
+            .map(([cell, mk]) => {
+              const flipped = MIRROR_FLIP_SYM[sym] ? (mk === '/' ? '\\' : '/') : mk;
+              return [mapCell(cell), flipped] as [number, string];
+            })
+            .sort((a, b) => a[0] - b[0])
+            .map(([cell, mk]) => `${cell}${mk}`)
+            .join(',')
+        : '';
+
     const pawnsStr = tPawns
       .map(([c, p]) => `${c < 0 ? -1 : remap.get(c)!}:${p}`)
       .sort()
@@ -94,6 +108,9 @@ function dihedralCanonicalKey(level: LevelData, mode: GameMode): string {
       currents,
       numSort(level.boulders),
       links,
+      level.amber ? '1' : '',
+      mirrors,
+      numSort(level.springs),
       pawnsStr,
       goalsStr,
     ].join('|');
@@ -193,10 +210,10 @@ describe('Content-hashed progress storage & legacy migration', () => {
       expect(slugs.has(book.slug), `duplicate slug: ${book.slug}`).toBe(false);
       slugs.add(book.slug);
     }
-    expect(slugs.size).toBe(65);
+    expect(slugs.size).toBe(71);
   });
 
-  it('all 5,750 campaign levels produce 5,750 distinct content hashes', () => {
+  it('all 6,125 campaign levels produce 6,125 distinct content hashes', () => {
     const hashes = new Set<string>();
     for (const book of allBooks) {
       for (const lv of book.levels) {
@@ -206,10 +223,10 @@ describe('Content-hashed progress storage & legacy migration', () => {
         hashes.add(h);
       }
     }
-    expect(hashes.size).toBe(5750);
+    expect(hashes.size).toBe(6125);
   });
 
-  it('all 5,750 campaign levels are unique up to rotation, reflection, and color relabeling', () => {
+  it('all 6,125 campaign levels are unique up to rotation, reflection, and color relabeling', () => {
     const seen = new Map<string, string>();
     for (const book of allBooks) {
       for (const lv of book.levels) {
@@ -220,7 +237,7 @@ describe('Content-hashed progress storage & legacy migration', () => {
         seen.set(key, label);
       }
     }
-    expect(seen.size).toBe(5750);
+    expect(seen.size).toBe(6125);
   });
 
   it('migrates legacy bookId:levelId save keys to content hashes while preserving best moves & tier', () => {

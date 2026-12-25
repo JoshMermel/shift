@@ -1,9 +1,12 @@
+import rawAmberCampaign from './amber_books.json';
 import rawCavesCampaign from './books.json';
+import rawCrystalCampaign from './crystal_books.json';
 import rawDesertCampaign from './desert_books.json';
 import rawForestCampaign from './forest_books.json';
 import rawHiveCampaign from './hive_books.json';
 import rawIceCampaign from './ice_books.json';
 import rawLunarCampaign from './lunar_books.json';
+import rawMeadowCampaign from './meadow_books.json';
 import rawMinesCampaign from './mines_books.json';
 import rawSwampCampaign from './swamp_books.json';
 import rawTempleCampaign from './temple_books.json';
@@ -20,6 +23,9 @@ export const tidePoolBooks: BookData[] = (rawTidePoolCampaign as unknown as Camp
 export const minesBooks: BookData[] = (rawMinesCampaign as unknown as CampaignData).books;
 export const lunarBooks: BookData[] = (rawLunarCampaign as unknown as CampaignData).books;
 export const hiveBooks: BookData[] = (rawHiveCampaign as unknown as CampaignData).books;
+export const amberBooks: BookData[] = (rawAmberCampaign as unknown as CampaignData).books;
+export const crystalBooks: BookData[] = (rawCrystalCampaign as unknown as CampaignData).books;
+export const meadowBooks: BookData[] = (rawMeadowCampaign as unknown as CampaignData).books;
 
 export const allBooks: BookData[] = [
   ...cavesBooks,
@@ -32,6 +38,9 @@ export const allBooks: BookData[] = [
   ...minesBooks,
   ...lunarBooks,
   ...hiveBooks,
+  ...amberBooks,
+  ...crystalBooks,
+  ...meadowBooks,
 ];
 
 export interface BiomeMeta {
@@ -101,6 +110,24 @@ export const BIOMES: readonly BiomeMeta[] = [
     name: 'Hive',
     blurb: 'Packed board · steer 1–3 empty gaps',
     rule: 'Full rows lock in place — steer the empty gaps to shift colored dots.',
+  },
+  {
+    id: 'amber',
+    name: 'Amber',
+    blurb: 'Seated dots lock in place as walls',
+    rule: 'When a dot lands on its matching square it freezes solid and acts as a wall.',
+  },
+  {
+    id: 'crystal',
+    name: 'Crystal',
+    blurb: 'Diagonal mirrors deflect dots 90°',
+    rule: 'Diagonal / and \\ mirrors turn moving dots 90° (blocked exits stop the move).',
+  },
+  {
+    id: 'meadow',
+    name: 'Meadow',
+    blurb: 'Springs fling dots 2 spaces over obstacles',
+    rule: 'Stepping onto a spring vaults 2 cells over whatever lies between (or stops on the spring if blocked).',
   },
 ];
 

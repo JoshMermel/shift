@@ -1,4 +1,4 @@
-import type { Direction, DriftFrame, GameMode, LevelData, PawnState, StepOutcome } from './types';
+import type { Direction, DriftFrame, GameMode, LevelData, MirrorKind, PawnState, StepOutcome } from './types';
 
 const DIR_DELTA: Record<Direction, [number, number]> = {
   U: [-1, 0],
@@ -6,6 +6,54 @@ const DIR_DELTA: Record<Direction, [number, number]> = {
   L: [0, -1],
   R: [0, 1],
 };
+const DIR_IDX: Record<Direction, number> = { U: 0, D: 1, L: 2, R: 3 };
+const DR_BY_IDX = [-1, 1, 0, 0];
+const DC_BY_IDX = [0, 0, -1, 1];
+const REFLECT_SLASH = [3, 2, 1, 0]; // '/': U->R, D->L, L->D, R->U
+const REFLECT_BACK = [2, 3, 0, 1]; // '\': U->L, D->R, L->U, R->D
+
+export function reflectDir(dir: Direction, mirror: MirrorKind): Direction {
+  const idx = DIR_IDX[dir];
+  const next = mirror === '/' ? REFLECT_SLASH[idx] : REFLECT_BACK[idx];
+  return ALL_DIRECTIONS[next];
+}
+
+/**
+ * Returns true if a Crystal level's diagonal mirrors form any closed ray loop.
+ */
+export function hasMirrorLoop(level: LevelData): boolean {
+  if (!level.mirrors || level.mirrors.length === 0) return false;
+  const size = level.size;
+  const wallSet = new Set(level.walls);
+  const mirrorMap = new Map<number, MirrorKind>(level.mirrors);
+  for (const [mPos, mKind] of level.mirrors) {
+    for (const enterDir of ALL_DIRECTIONS) {
+      const seen = new Set<string>();
+      let pos = mPos;
+      let dir = reflectDir(enterDir, mKind);
+      seen.add(`${pos}:${dir}`);
+      for (let steps = 0; steps < size * size * 4; steps++) {
+        const [dr, dc] = DIR_DELTA[dir];
+        const nr = Math.floor(pos / size) + dr;
+        const nc = (pos % size) + dc;
+        if (nr < 0 || nr >= size || nc < 0 || nc >= size) break;
+        const np = nr * size + nc;
+        if (wallSet.has(np)) break;
+        const mk = mirrorMap.get(np);
+        if (mk) {
+          pos = np;
+          dir = reflectDir(dir, mk);
+          const key = `${pos}:${dir}`;
+          if (seen.has(key)) return true;
+          seen.add(key);
+        } else {
+          pos = np;
+        }
+      }
+    }
+  }
+  return false;
+}
 
 export type HintResult =
   | { status: 'move'; dir: Direction; dist: number }
@@ -133,6 +181,10 @@ interface CompiledBoard {
   hasPads: boolean;
   hasCurrents: boolean;
   hasBoulders: boolean;
+  hasAmber: boolean;
+  hasMirrors: boolean;
+  hasSprings: boolean;
+  goalColorAt: Int8Array;
   crackedCells: number[];
   crackedIdxAt: Int8Array;
   padCells: number[];
@@ -140,6 +192,8 @@ interface CompiledBoard {
   hasCurr: Uint8Array;
   currDr: Int8Array;
   currDc: Int8Array;
+  mirrorType: Uint8Array; // 0=none, 1='/', 2='\\'
+  isSpring: Uint8Array;
   gridDist: Int8Array | null;
 }
 
@@ -153,6 +207,9 @@ function getCompiledBoard(level: LevelData): CompiledBoard {
   const nCells = size * size;
   const walls = new Uint8Array(nCells);
   for (let i = 0; i < level.walls.length; i++) walls[level.walls[i]] = 1;
+
+  const goalColorAt = new Int8Array(nCells).fill(-1);
+  for (const [col, pos] of level.goals) goalColorAt[pos] = col;
 
   const hasLinks = Boolean(level.links && level.links.length > 0);
   const crackedCells = level.cracked ? level.cracked.slice() : [];
@@ -178,6 +235,19 @@ function getCompiledBoard(level: LevelData): CompiledBoard {
   }
 
   const hasBoulders = Boolean(level.boulders && level.boulders.length > 0);
+  const hasAmber = Boolean(level.amber);
+
+  const hasMirrors = Boolean(level.mirrors && level.mirrors.length > 0);
+  const mirrorType = new Uint8Array(nCells);
+  if (level.mirrors) {
+    for (const [cell, mk] of level.mirrors) mirrorType[cell] = mk === '/' ? 1 : 2;
+  }
+
+  const hasSprings = Boolean(level.springs && level.springs.length > 0);
+  const isSpring = new Uint8Array(nCells);
+  if (level.springs) {
+    for (let i = 0; i < level.springs.length; i++) isSpring[level.springs[i]] = 1;
+  }
 
   const board: CompiledBoard = {
     size,
@@ -188,6 +258,10 @@ function getCompiledBoard(level: LevelData): CompiledBoard {
     hasPads,
     hasCurrents,
     hasBoulders,
+    hasAmber,
+    hasMirrors,
+    hasSprings,
+    goalColorAt,
     crackedCells,
     crackedIdxAt,
     padCells,
@@ -195,6 +269,8 @@ function getCompiledBoard(level: LevelData): CompiledBoard {
     hasCurr,
     currDr,
     currDc,
+    mirrorType,
+    isSpring,
     gridDist: null,
   };
   compiledCache.set(level, board);
@@ -256,9 +332,12 @@ function getGridDist(level: LevelData): Int8Array {
 }
 
 function assertSupportedCombos(board: CompiledBoard): void {
-  const { hasLinks, hasCracked, hasPads, hasCurrents, hasBoulders } = board;
+  const { hasLinks, hasCracked, hasPads, hasCurrents, hasBoulders, hasAmber, hasMirrors, hasSprings } = board;
   if (
-    (hasLinks && (hasPads || hasCurrents || hasBoulders)) ||
+    (hasLinks && (hasPads || hasCurrents || hasBoulders || hasAmber || hasMirrors || hasSprings)) ||
+    (hasMirrors && (hasCracked || hasPads || hasCurrents || hasBoulders || hasAmber || hasSprings)) ||
+    (hasSprings && (hasCracked || hasPads || hasCurrents || hasBoulders || hasAmber)) ||
+    (hasAmber && (hasCracked || hasPads || hasCurrents || hasBoulders)) ||
     (hasCurrents && (hasPads || hasCracked)) ||
     (hasPads && (hasCracked || hasBoulders)) ||
     (hasCracked && hasBoulders)
@@ -271,11 +350,17 @@ interface StepScratch {
   occ: Uint8Array;
   order: number[];
   slid: Uint8Array;
+  locked: Uint8Array;
   canMoveUnit: Uint8Array;
   boulderMoved: Uint8Array;
   entPos: Int16Array;
   entTarget: Int16Array;
+  entFallback: Int16Array;
   entCanDrift: Uint8Array;
+  entDir: Uint8Array;
+  entNextDir: Uint8Array;
+  entActive: Uint8Array;
+  entFlag: Uint8Array;
   statOcc: Uint8Array;
   tCount: Uint8Array;
 }
@@ -286,11 +371,17 @@ function createStepScratch(nCells: number, nPawns: number, nUnits: number, nBoul
     occ: new Uint8Array(nCells),
     order: new Array<number>(nPawns),
     slid: new Uint8Array(nPawns),
+    locked: new Uint8Array(nPawns),
     canMoveUnit: new Uint8Array(Math.max(1, nUnits)),
     boulderMoved: new Uint8Array(Math.max(1, nBoulders)),
     entPos: new Int16Array(Math.max(1, totalEnt)),
     entTarget: new Int16Array(Math.max(1, totalEnt)),
+    entFallback: new Int16Array(Math.max(1, totalEnt)),
     entCanDrift: new Uint8Array(Math.max(1, totalEnt)),
+    entDir: new Uint8Array(Math.max(1, totalEnt)),
+    entNextDir: new Uint8Array(Math.max(1, totalEnt)),
+    entActive: new Uint8Array(Math.max(1, totalEnt)),
+    entFlag: new Uint8Array(Math.max(1, totalEnt)),
     statOcc: new Uint8Array(nCells),
     tCount: new Uint8Array(nCells),
   };
@@ -300,14 +391,18 @@ interface StepTrace {
   pawns: PawnState[];
   maxSlideCells: number;
   slid: Uint8Array;
+  locked: Uint8Array;
   brokenMask: number;
   sunkMask: number;
   boulderMoved: Uint8Array;
   midPos?: number[];
   midBoulders?: number[];
   driftFrames?: { pos: number[]; boulders?: number[] }[];
+  frameKind?: 'drift' | 'mirror' | 'spring';
   driftedPawnFlags?: Uint8Array;
   boulderDrifted: boolean;
+  mirrorBounces: number;
+  sprungPawnFlags?: Uint8Array;
 }
 
 interface CoreStepResult {
@@ -423,11 +518,337 @@ function stepLinkedCore(
 }
 
 /**
- * Shared unlinked physics (Classic / Ice / Lunar + Cracked + Pads + N Boulders + Chained Currents).
+ * Shared Crystal physics (diagonal `/` and `\` mirrors deflecting dots 90 degrees).
+ * In Classic: passes through mirror(s) to exit cell (no-op if exit blocked).
+ * In Ice: keeps sliding after deflecting until blocked (stops before mirror if exit blocked).
+ */
+function stepCrystalCore(
+  board: CompiledBoard,
+  inPos: ArrayLike<number>,
+  dir: Direction,
+  mode: GameMode,
+  outPos: Int16Array,
+  scratch: StepScratch,
+  trace: StepTrace | null
+): CoreStepResult {
+  const { size, nCells, walls, mirrorType } = board;
+  const nPawns = outPos.length;
+  const startDirIdx = DIR_IDX[dir];
+  const { entPos, entTarget, entCanDrift, entDir, entNextDir, entActive, statOcc, tCount, slid } = scratch;
+
+  for (let i = 0; i < nPawns; i++) {
+    entPos[i] = inPos[i];
+    entDir[i] = startDirIdx;
+    entActive[i] = 1;
+    if (trace) slid[i] = 0;
+  }
+
+  let corners: number[][] | null = null;
+  let bounceCounts: Uint8Array | null = null;
+  let stepMirrors: number[][] | null = null;
+  if (trace) {
+    corners = Array.from({ length: nPawns }, () => []);
+    bounceCounts = new Uint8Array(nPawns);
+    stepMirrors = Array.from({ length: nPawns }, () => []);
+  }
+
+  const maxTicks = mode === 'ice' ? nCells * 2 : mode === 'lunar' ? 2 : 1;
+
+  for (let tick = 0; tick < maxTicks; tick++) {
+    for (let i = 0; i < nPawns; i++) {
+      entCanDrift[i] = 0;
+      entTarget[i] = entPos[i];
+      entNextDir[i] = entDir[i];
+      if (stepMirrors) stepMirrors[i].length = 0;
+      if (!entActive[i]) continue;
+
+      let r = Math.floor(entPos[i] / size);
+      let c = entPos[i] % size;
+      let d = entDir[i];
+      let blocked = false;
+
+      for (let chain = 0; chain <= nCells; chain++) {
+        const nr = r + DR_BY_IDX[d];
+        const nc = c + DC_BY_IDX[d];
+        if (nr < 0 || nr >= size || nc < 0 || nc >= size) {
+          blocked = true;
+          break;
+        }
+        const np = nr * size + nc;
+        if (walls[np]) {
+          blocked = true;
+          break;
+        }
+        const mt = mirrorType[np];
+        if (mt) {
+          if (chain === nCells) {
+            blocked = true;
+            break;
+          }
+          if (stepMirrors) stepMirrors[i].push(np);
+          r = nr;
+          c = nc;
+          d = mt === 1 ? REFLECT_SLASH[d] : REFLECT_BACK[d];
+        } else {
+          entTarget[i] = np;
+          entNextDir[i] = d;
+          entCanDrift[i] = 1;
+          break;
+        }
+      }
+      if (blocked) entActive[i] = 0;
+    }
+
+    let loopChanged = true;
+    while (loopChanged) {
+      loopChanged = false;
+      statOcc.fill(0);
+      tCount.fill(0);
+      for (let i = 0; i < nPawns; i++) {
+        if (!entCanDrift[i]) statOcc[entPos[i]] = 1;
+        else tCount[entTarget[i]]++;
+      }
+      for (let i = 0; i < nPawns; i++) {
+        if (!entCanDrift[i]) continue;
+        for (let j = i + 1; j < nPawns; j++) {
+          if (entCanDrift[j] && entTarget[i] === entPos[j] && entTarget[j] === entPos[i]) {
+            entCanDrift[i] = 0;
+            entCanDrift[j] = 0;
+            loopChanged = true;
+          }
+        }
+      }
+      if (loopChanged) continue;
+      for (let i = 0; i < nPawns; i++) {
+        if (!entCanDrift[i]) continue;
+        if (statOcc[entTarget[i]] || tCount[entTarget[i]] > 1) {
+          entCanDrift[i] = 0;
+          loopChanged = true;
+        }
+      }
+    }
+
+    let anyMoved = false;
+    for (let i = 0; i < nPawns; i++) {
+      if (entCanDrift[i]) {
+        anyMoved = true;
+        entPos[i] = entTarget[i];
+        entDir[i] = entNextDir[i];
+        if (trace && stepMirrors && bounceCounts && corners) {
+          const mLen = stepMirrors[i].length;
+          slid[i] += 1 + mLen;
+          if (mLen > 0) {
+            bounceCounts[i] += mLen;
+            for (let k = 0; k < mLen; k++) corners[i].push(stepMirrors[i][k]);
+          }
+        }
+      } else {
+        entActive[i] = 0;
+      }
+    }
+    if (!anyMoved) break;
+  }
+
+  for (let i = 0; i < nPawns; i++) outPos[i] = entPos[i];
+
+  if (trace && corners && bounceCounts) {
+    let maxS = 0;
+    let maxB = 0;
+    for (let i = 0; i < nPawns; i++) {
+      if (slid[i] > maxS) maxS = slid[i];
+      if (bounceCounts[i] > maxB) maxB = bounceCounts[i];
+      corners[i].push(outPos[i]);
+    }
+    trace.maxSlideCells = maxS;
+    trace.mirrorBounces = maxB;
+    if (maxB > 0) {
+      let maxWaypoints = 0;
+      for (let i = 0; i < nPawns; i++) {
+        if (corners[i].length > maxWaypoints) maxWaypoints = corners[i].length;
+      }
+      if (maxWaypoints > 1) {
+        trace.midPos = corners.map((c) => c[0]);
+        trace.driftFrames = [];
+        for (let k = 1; k < maxWaypoints; k++) {
+          trace.driftFrames.push({
+            pos: corners.map((c) => c[Math.min(k, c.length - 1)]),
+          });
+        }
+        trace.frameKind = 'mirror';
+      }
+    }
+  }
+
+  return { crackedMask: 0, padsMask: 0 };
+}
+
+/**
+ * Shared Meadow physics (spring tiles that fling entering dots 2 cells over the middle cell;
+ * if the landing cell is blocked, the dot stops on the spring).
+ */
+function stepMeadowCore(
+  board: CompiledBoard,
+  inPos: ArrayLike<number>,
+  dir: Direction,
+  mode: GameMode,
+  outPos: Int16Array,
+  scratch: StepScratch,
+  trace: StepTrace | null
+): CoreStepResult {
+  const { size, walls, isSpring } = board;
+  const [dr, dc] = DIR_DELTA[dir];
+  const nPawns = outPos.length;
+  const { entPos, entTarget, entFallback, entCanDrift, entActive, entFlag, statOcc, tCount, slid } = scratch;
+
+  for (let i = 0; i < nPawns; i++) {
+    entPos[i] = inPos[i];
+    entActive[i] = 1;
+    if (trace) slid[i] = 0;
+  }
+
+  let sprungFlags: Uint8Array | null = null;
+  let springEntry: Int16Array | null = null;
+  if (trace) {
+    sprungFlags = new Uint8Array(nPawns);
+    springEntry = new Int16Array(nPawns).fill(-1);
+  }
+
+  const maxTicks = mode === 'ice' ? size * 2 : mode === 'lunar' ? 2 : 1;
+
+  for (let tick = 0; tick < maxTicks; tick++) {
+    for (let i = 0; i < nPawns; i++) {
+      entTarget[i] = entPos[i];
+      entFallback[i] = entPos[i];
+      entFlag[i] = 0; // wantsVault
+      entCanDrift[i] = 0;
+      if (!entActive[i]) continue;
+
+      const r = Math.floor(entPos[i] / size);
+      const c = entPos[i] % size;
+      const nr = r + dr;
+      const nc = c + dc;
+      if (nr < 0 || nr >= size || nc < 0 || nc >= size) {
+        entActive[i] = 0;
+        continue;
+      }
+      const step1 = nr * size + nc;
+      if (walls[step1]) {
+        entActive[i] = 0;
+        continue;
+      }
+      if (isSpring[step1]) {
+        const lr = nr + dr * 2;
+        const lc = nc + dc * 2;
+        if (lr >= 0 && lr < size && lc >= 0 && lc < size && !walls[lr * size + lc]) {
+          entTarget[i] = lr * size + lc;
+          entFallback[i] = step1;
+          entFlag[i] = 1;
+          entCanDrift[i] = 1;
+        } else {
+          entTarget[i] = step1;
+          entCanDrift[i] = 1;
+        }
+      } else {
+        entTarget[i] = step1;
+        entCanDrift[i] = 1;
+      }
+    }
+
+    // Simultaneous resolution: a blocked vault falls back to stopping on the spring
+    let loopChanged = true;
+    while (loopChanged) {
+      loopChanged = false;
+      statOcc.fill(0);
+      tCount.fill(0);
+      for (let i = 0; i < nPawns; i++) {
+        if (!entCanDrift[i]) statOcc[entPos[i]] = 1;
+        else tCount[entTarget[i]]++;
+      }
+      for (let i = 0; i < nPawns; i++) {
+        if (!entCanDrift[i]) continue;
+        for (let j = i + 1; j < nPawns; j++) {
+          if (entCanDrift[j] && entTarget[i] === entPos[j] && entTarget[j] === entPos[i]) {
+            if (entFlag[i]) {
+              entTarget[i] = entFallback[i];
+              entFlag[i] = 0;
+            } else {
+              entCanDrift[i] = 0;
+            }
+            if (entFlag[j]) {
+              entTarget[j] = entFallback[j];
+              entFlag[j] = 0;
+            } else {
+              entCanDrift[j] = 0;
+            }
+            loopChanged = true;
+          }
+        }
+      }
+      if (loopChanged) continue;
+      for (let i = 0; i < nPawns; i++) {
+        if (!entCanDrift[i]) continue;
+        if (statOcc[entTarget[i]] || tCount[entTarget[i]] > 1) {
+          if (entFlag[i]) {
+            entTarget[i] = entFallback[i];
+            entFlag[i] = 0;
+          } else {
+            entCanDrift[i] = 0;
+          }
+          loopChanged = true;
+        }
+      }
+    }
+
+    let anyMoved = false;
+    for (let i = 0; i < nPawns; i++) {
+      if (entCanDrift[i]) {
+        anyMoved = true;
+        if (entFlag[i]) {
+          if (trace && sprungFlags && springEntry) {
+            sprungFlags[i] = 1;
+            if (springEntry[i] < 0) springEntry[i] = entFallback[i];
+            slid[i] += 3;
+          }
+        } else {
+          if (trace) slid[i] += 1;
+          if (isSpring[entTarget[i]]) entActive[i] = 0; // landed on spring because vault was blocked
+        }
+        entPos[i] = entTarget[i];
+      } else {
+        entActive[i] = 0;
+      }
+    }
+    if (!anyMoved) break;
+  }
+
+  for (let i = 0; i < nPawns; i++) outPos[i] = entPos[i];
+
+  if (trace && sprungFlags && springEntry) {
+    let maxS = 0;
+    let anySprung = false;
+    for (let i = 0; i < nPawns; i++) {
+      if (slid[i] > maxS) maxS = slid[i];
+      if (sprungFlags[i]) anySprung = true;
+    }
+    trace.maxSlideCells = maxS;
+    if (anySprung) {
+      trace.sprungPawnFlags = sprungFlags;
+      trace.midPos = Array.from(outPos, (fp, i) => (springEntry![i] >= 0 ? springEntry![i] : fp));
+      trace.driftFrames = [{ pos: Array.from(outPos) }];
+      trace.frameKind = 'spring';
+    }
+  }
+
+  return { crackedMask: 0, padsMask: 0 };
+}
+
+/**
+ * Shared unlinked physics (Classic / Ice / Lunar + Amber + Cracked + Pads + N Boulders + Chained Currents).
  * Single source of truth for both `stepLevel()` and all exact hint solvers.
  */
 function stepUnlinkedCore(
   board: CompiledBoard,
+  pawnColors: ArrayLike<number>,
   inPos: ArrayLike<number>,
   inCrackedMask: number,
   inPadsMask: number,
@@ -440,11 +861,24 @@ function stepUnlinkedCore(
   scratch: StepScratch,
   trace: StepTrace | null
 ): CoreStepResult {
-  const { size, nCells, walls, hasCracked, crackedIdxAt, hasPads, padIdxAt, hasCurrents, hasCurr, currDr, currDc } =
-    board;
+  const {
+    size,
+    nCells,
+    walls,
+    hasAmber,
+    goalColorAt,
+    hasCracked,
+    crackedIdxAt,
+    hasPads,
+    padIdxAt,
+    hasCurrents,
+    hasCurr,
+    currDr,
+    currDc,
+  } = board;
   const [dr, dc] = DIR_DELTA[dir];
   const nPawns = outPos.length;
-  const { occ, order, slid, boulderMoved, entPos, entTarget, entCanDrift, statOcc, tCount } = scratch;
+  const { occ, order, slid, locked, boulderMoved, entPos, entTarget, entCanDrift, statOcc, tCount } = scratch;
 
   for (let i = 0; i < nBoulders; i++) {
     outBoulders[i] = inBoulders[i];
@@ -461,6 +895,23 @@ function stepUnlinkedCore(
   sortOrderInPlace(order, inPos, size, dr, dc);
   occ.fill(0);
 
+  // Amber: any colored dot already resting on its matching goal freezes in place as a solid wall
+  if (hasAmber) {
+    for (let i = 0; i < nPawns; i++) {
+      const col = pawnColors[i];
+      if (col >= 0 && goalColorAt[inPos[i]] === col) {
+        locked[i] = 1;
+        occ[inPos[i]] = 1;
+        outPos[i] = inPos[i];
+        if (trace) slid[i] = 0;
+      } else {
+        locked[i] = 0;
+      }
+    }
+  } else if (trace) {
+    locked.fill(0);
+  }
+
   let brokenMask = 0;
   let touchedPads = 0;
   let maxSlideCells = 0;
@@ -468,6 +919,7 @@ function stepUnlinkedCore(
 
   for (let k = 0; k < nPawns; k++) {
     const idx = order[k];
+    if (hasAmber && locked[idx]) continue;
     const startCell = inPos[idx];
     let r = Math.floor(startCell / size);
     let c = startCell % size;
@@ -623,6 +1075,7 @@ function stepUnlinkedCore(
         trace.midPos = Array.from(outPos);
         if (nBoulders > 0) trace.midBoulders = Array.from(outBoulders.subarray(0, nBoulders));
         trace.driftFrames = driftFrames;
+        trace.frameKind = 'drift';
         trace.driftedPawnFlags = driftedFlags;
         trace.boulderDrifted = boulderDrifted;
       }
@@ -701,33 +1154,41 @@ export function stepLevel(
   const outBoulders = new Int16Array(nBoulders);
 
   const units = board.hasLinks ? buildPawnUnits(nPawns, level.links) : [];
+  const pawnColors = pawns.map((p) => p.color);
   const scratch = createStepScratch(board.nCells, nPawns, units.length, nBoulders);
   const trace: StepTrace = {
     pawns,
     maxSlideCells: 0,
     slid: scratch.slid,
+    locked: scratch.locked,
     brokenMask: 0,
     sunkMask: 0,
     boulderMoved: scratch.boulderMoved,
     boulderDrifted: false,
+    mirrorBounces: 0,
   };
 
   const res = board.hasLinks
     ? stepLinkedCore(board, units, inPos, inCrackedMask, dir, mode, outPos, scratch, trace)
-    : stepUnlinkedCore(
-        board,
-        inPos,
-        inCrackedMask,
-        inPadsMask,
-        inBoulders,
-        nBoulders,
-        dir,
-        mode,
-        outPos,
-        outBoulders,
-        scratch,
-        trace
-      );
+    : board.hasMirrors
+      ? stepCrystalCore(board, inPos, dir, mode, outPos, scratch, trace)
+      : board.hasSprings
+        ? stepMeadowCore(board, inPos, dir, mode, outPos, scratch, trace)
+        : stepUnlinkedCore(
+            board,
+            pawnColors,
+            inPos,
+            inCrackedMask,
+            inPadsMask,
+            inBoulders,
+            nBoulders,
+            dir,
+            mode,
+            outPos,
+            outBoulders,
+            scratch,
+            trace
+          );
 
   const nextPawns: PawnState[] = pawns.map((p, i) => ({ ...p, pos: outPos[i] }));
   const movedIds: number[] = [];
@@ -736,7 +1197,8 @@ export function stepLevel(
   for (let i = 0; i < nPawns; i++) {
     if (trace.slid[i] > 0) {
       movedIds.push(pawns[i].id);
-    } else {
+    } else if (!board.hasAmber || !trace.locked[i]) {
+      // Locked amber dots stay frozen solid without bumping
       blockedIds.push(pawns[i].id);
     }
     if (outPos[i] !== inPos[i] && isGoalCellForColor(level, outPos[i], pawns[i].color)) {
@@ -786,17 +1248,25 @@ export function stepLevel(
   let midPawns: PawnState[] | undefined;
   let driftFrames: DriftFrame[] | undefined;
   let driftedIds: number[] | undefined;
+  let sprungIds: number[] | undefined;
   if (trace.midPos && trace.driftFrames) {
     midPawns = pawns.map((p, i) => ({ ...p, pos: trace.midPos![i] }));
     driftFrames = trace.driftFrames.map((f) => ({
       pawns: pawns.map((p, i) => ({ ...p, pos: f.pos[i] })),
       boulders: f.boulders,
     }));
-    const dIds: number[] = [];
-    if (trace.driftedPawnFlags) {
-      for (let i = 0; i < nPawns; i++) if (trace.driftedPawnFlags[i]) dIds.push(pawns[i].id);
+    if (trace.frameKind === 'drift') {
+      const dIds: number[] = [];
+      if (trace.driftedPawnFlags) {
+        for (let i = 0; i < nPawns; i++) if (trace.driftedPawnFlags[i]) dIds.push(pawns[i].id);
+      }
+      driftedIds = dIds.length > 0 ? dIds : [-1];
     }
-    driftedIds = dIds.length > 0 ? dIds : [-1];
+    if (trace.sprungPawnFlags) {
+      const sIds: number[] = [];
+      for (let i = 0; i < nPawns; i++) if (trace.sprungPawnFlags[i]) sIds.push(pawns[i].id);
+      if (sIds.length > 0) sprungIds = sIds;
+    }
   }
 
   const netPosChanged =
@@ -812,7 +1282,11 @@ export function stepLevel(
     midPawns,
     midBoulders: trace.midBoulders,
     driftFrames,
+    frameKind: trace.frameKind,
     driftedIds,
+    lockedIds: board.hasAmber && newlySeatedIds.length > 0 ? newlySeatedIds : undefined,
+    mirrorBounces: trace.mirrorBounces > 0 ? trace.mirrorBounces : undefined,
+    sprungIds,
     movedIds,
     blockedIds,
     newlySeatedIds,
@@ -1004,7 +1478,8 @@ export function computeOptimalHintDetailed(
   const board = getCompiledBoard(level);
   assertSupportedCombos(board);
 
-  const { size, nCells, walls, hasLinks, hasCracked, hasPads, hasCurrents, hasBoulders } = board;
+  const { size, nCells, walls, hasLinks, hasCracked, hasPads, hasCurrents, hasBoulders, hasAmber, hasMirrors, hasSprings } =
+    board;
   const bits = size <= 5 ? 5 : 6;
   const cellMask = (1 << bits) - 1;
   const nPawns = currentPawns.length;
@@ -1030,14 +1505,14 @@ export function computeOptimalHintDetailed(
 
   const activeBoulders = hasBoulders ? (boulders ?? level.boulders ?? []).slice() : [];
   const nBoulders = activeBoulders.length;
-  const useAStar = mode === 'classic' && !hasCurrents;
+  const useAStar = mode === 'classic' && !hasCurrents && !hasMirrors && !hasSprings;
 
   // --------------------------------------------------------------------------
   // CODEC 1: Crowded / Hive complement packing (colored dots + sorted empty gaps)
   // --------------------------------------------------------------------------
   const numNeutral = currentPawns.filter((p) => p.color < 0).length;
   const numEmpty = nCells - level.walls.length - nPawns;
-  const hasStatefulOrMoveGimmicks = hasCracked || hasPads || hasCurrents || hasBoulders;
+  const hasStatefulOrMoveGimmicks = hasCracked || hasPads || hasCurrents || hasBoulders || hasAmber || hasMirrors || hasSprings;
 
   if (!hasStatefulOrMoveGimmicks && numNeutral > numEmpty && numEmpty >= 1) {
     // Reorder pawns: colored first (keeping linked pairs at [0, 1] if linked), then neutral
@@ -1161,7 +1636,7 @@ export function computeOptimalHintDetailed(
           if (hasLinks) {
             stepLinkedCore(board, units, inPos, 0, dir, mode, outPos, scratch, null);
           } else {
-            stepUnlinkedCore(board, inPos, 0, 0, dummyBld, 0, dir, mode, outPos, dummyBld, scratch, null);
+            stepUnlinkedCore(board, pawnColors, inPos, 0, 0, dummyBld, 0, dir, mode, outPos, dummyBld, scratch, null);
           }
           return packFromPos(outPos);
         },
@@ -1314,20 +1789,25 @@ export function computeOptimalHintDetailed(
       },
       stepKey: (key, dir) => {
         const [cm, pm] = unpackUnlinked(key, inPos, inBld);
-        const res = stepUnlinkedCore(
-          board,
-          inPos,
-          cm,
-          pm,
-          inBld,
-          nBoulders,
-          dir,
-          mode,
-          outPos,
-          outBld,
-          scratch,
-          null
-        );
+        const res = hasMirrors
+          ? stepCrystalCore(board, inPos, dir, mode, outPos, scratch, null)
+          : hasSprings
+            ? stepMeadowCore(board, inPos, dir, mode, outPos, scratch, null)
+            : stepUnlinkedCore(
+                board,
+                pawnColors,
+                inPos,
+                cm,
+                pm,
+                inBld,
+                nBoulders,
+                dir,
+                mode,
+                outPos,
+                outBld,
+                scratch,
+                null
+              );
         return packUnlinked(outPos, res.crackedMask, res.padsMask, outBld);
       },
       heuristic: useAStar
@@ -1376,7 +1856,11 @@ export function computeOptimalHintDetailed(
       const [cm, pm] = unpackString(key, inPos, inBld);
       const res = hasLinks
         ? stepLinkedCore(board, units, inPos, cm, dir, mode, outPos, scratch, null)
-        : stepUnlinkedCore(board, inPos, cm, pm, inBld, nBoulders, dir, mode, outPos, outBld, scratch, null);
+        : hasMirrors
+          ? stepCrystalCore(board, inPos, dir, mode, outPos, scratch, null)
+          : hasSprings
+            ? stepMeadowCore(board, inPos, dir, mode, outPos, scratch, null)
+            : stepUnlinkedCore(board, pawnColors, inPos, cm, pm, inBld, nBoulders, dir, mode, outPos, outBld, scratch, null);
       return packString(outPos, res.crackedMask, res.padsMask, outBld);
     },
     heuristic: useAStar

@@ -1,4 +1,5 @@
 export type Direction = 'U' | 'D' | 'L' | 'R';
+export type MirrorKind = '/' | '\\';
 export type GameMode = 'classic' | 'ice' | 'lunar';
 export type Biome =
   | 'caves'
@@ -10,7 +11,10 @@ export type Biome =
   | 'tidepool'
   | 'mines'
   | 'lunar'
-  | 'hive';
+  | 'hive'
+  | 'amber'
+  | 'crystal'
+  | 'meadow';
 
 export interface LevelData {
   id: number;
@@ -32,6 +36,12 @@ export interface LevelData {
   goals: [number, number][];
   /** Optional rigid linked dot pairs [pawnIdxA, pawnIdxB] moving as a 1x2 unit */
   links?: [number, number][];
+  /** Optional Amber rule: any colored dot resting on its matching goal locks in place as a wall */
+  amber?: boolean;
+  /** Optional Crystal diagonal deflector tiles [cellIndex, '/' | '\\'] that turn dots 90 degrees */
+  mirrors?: [number, MirrorKind][];
+  /** Optional Meadow spring tiles that fling entering dots 2 cells over the middle cell */
+  springs?: number[];
 }
 
 export interface BookData {
@@ -85,8 +95,16 @@ export interface StepOutcome {
   driftedIds?: number[];
   /** Intermediate boulder positions after swipe and before Tide Pool current drift (River Quarry) */
   midBoulders?: number[];
-  /** Step-by-step post-swipe drift frames (one per chained current tick) */
+  /** Step-by-step post-swipe drift/bounce/spring frames */
   driftFrames?: DriftFrame[];
+  /** Visual/audio cue for multi-beat deferred frames */
+  frameKind?: 'drift' | 'mirror' | 'spring';
+  /** Amber: dot IDs that newly locked on their matching goal this move */
+  lockedIds?: number[];
+  /** Crystal: maximum number of mirror deflections performed by any dot this move */
+  mirrorBounces?: number;
+  /** Meadow: dot IDs that vaulted off a spring this move */
+  sprungIds?: number[];
   /** Updated boulder positions after a Mines move */
   nextBoulders?: number[];
   /** Indices of boulders shoved during this move */

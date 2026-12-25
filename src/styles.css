@@ -30,6 +30,9 @@
   --board-mines-border: #241e19;
   --board-lunar-border: #272d4d;
   --board-hive-border: #4d3716;
+  --board-amber-border: #633c10;
+  --board-crystal-border: #3a2f66;
+  --board-meadow-border: #24522d;
   --backdrop: rgba(24, 24, 27, 0.5);
 }
 
@@ -65,6 +68,9 @@
   --board-mines-border: #594b40;
   --board-lunar-border: #4f5a91;
   --board-hive-border: #8c6628;
+  --board-amber-border: #b57424;
+  --board-crystal-border: #7a66c7;
+  --board-meadow-border: #4a9957;
   --backdrop: rgba(0, 0, 0, 0.68);
 }
 
@@ -421,6 +427,24 @@ h1 {
   border-color: var(--board-hive-border);
 }
 
+/* Amber board: flat warm resin-honey */
+.board-shell.biome-amber {
+  background: #3b2610;
+  border-color: var(--board-amber-border);
+}
+
+/* Crystal board: flat deep quartz-amethyst */
+.board-shell.biome-crystal {
+  background: #221c3a;
+  border-color: var(--board-crystal-border);
+}
+
+/* Meadow board: flat fresh spring moss */
+.board-shell.biome-meadow {
+  background: #1d3b24;
+  border-color: var(--board-meadow-border);
+}
+
 .board-shell.grid-large {
   --gap: 3px;
   padding: 5px;
@@ -487,6 +511,18 @@ h1 {
   background: #120d07;
 }
 
+.board-shell.biome-amber .cell-empty {
+  background: #180f06;
+}
+
+.board-shell.biome-crystal .cell-empty {
+  background: #0f0c1d;
+}
+
+.board-shell.biome-meadow .cell-empty {
+  background: #0d1c11;
+}
+
 /* 2. Wall block: solid bright flat stone — unmistakable against dark empty cells */
 .cell-wall {
   background: #d4d2cb;
@@ -526,6 +562,73 @@ h1 {
 
 .board-shell.biome-hive .cell-wall {
   background: #e3cc98;
+}
+
+.board-shell.biome-amber .cell-wall {
+  background: #e6cfa0;
+}
+
+.board-shell.biome-crystal .cell-wall {
+  background: #d8d1eb;
+}
+
+.board-shell.biome-meadow .cell-wall {
+  background: #d3dec8;
+}
+
+/* Amber locked-on-goal state: goal fills solid and dot gets crisp flat amber-lock frame */
+.cell-goal.is-amber-locked {
+  background: var(--goal-border);
+  border-color: #f6c453;
+}
+
+.pawn-slot.is-amber-locked .pawn-disc {
+  border: 3px solid #f6c453;
+  transform: scale(0.86);
+}
+
+/* Crystal diagonal mirror tiles ('/' and '\'): crisp single flat reflector bar */
+.cell-mirror {
+  background: #191533;
+}
+
+.board-shell.biome-ice .cell-mirror {
+  background: #17334a;
+}
+
+.mirror-tile {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #b7d7ff;
+  pointer-events: none;
+}
+
+.mirror-svg {
+  width: 82%;
+  height: 82%;
+  display: block;
+}
+
+/* Meadow spring tiles: flat coiled spring pad */
+.cell-spring {
+  background: #16331e;
+}
+
+.spring-tile {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #7ee387;
+  pointer-events: none;
+}
+
+.spring-svg {
+  width: 74%;
+  height: 74%;
+  display: block;
 }
 
 /* Hive packed neutral dots: calmer muted tone so vivid colored dots & dark empty gaps pop at a glance */

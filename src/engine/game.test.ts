@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import rawAmber from '../data/amber_books.json';
 import rawCaves from '../data/books.json';
+import rawCrystal from '../data/crystal_books.json';
 import rawDesert from '../data/desert_books.json';
 import rawForest from '../data/forest_books.json';
 import rawHive from '../data/hive_books.json';
 import rawIce from '../data/ice_books.json';
 import rawLunar from '../data/lunar_books.json';
+import rawMeadow from '../data/meadow_books.json';
 import rawMines from '../data/mines_books.json';
 import rawSwamp from '../data/swamp_books.json';
 import rawTemple from '../data/temple_books.json';
@@ -15,6 +18,7 @@ import {
   computeOptimalHintDetailed,
   createInitialPawns,
   hasCurrentCycle,
+  hasMirrorLoop,
   isSolved,
   stepLevel,
 } from './game';
@@ -33,6 +37,9 @@ const tidePoolCampaign = rawTidePool as unknown as CampaignData;
 const minesCampaign = rawMines as unknown as CampaignData;
 const lunarCampaign = rawLunar as unknown as CampaignData;
 const hiveCampaign = rawHive as unknown as CampaignData;
+const amberCampaign = rawAmber as unknown as CampaignData;
+const crystalCampaign = rawCrystal as unknown as CampaignData;
+const meadowCampaign = rawMeadow as unknown as CampaignData;
 
 const allBooks: BookData[] = [
   ...cavesCampaign.books,
@@ -45,10 +52,13 @@ const allBooks: BookData[] = [
   ...minesCampaign.books,
   ...lunarCampaign.books,
   ...hiveCampaign.books,
+  ...amberCampaign.books,
+  ...crystalCampaign.books,
+  ...meadowCampaign.books,
 ];
 
-describe('SHIFT 10-biome campaign integrity (65 books · 5,750 levels)', () => {
-  it('contains 65 unique-ID books across 10 biomes (10 Intro × 25 + 55 main × 100 = 5,750 total)', () => {
+describe('SHIFT 13-biome campaign integrity (71 books · 6,125 levels)', () => {
+  it('contains 71 unique-ID books across 13 biomes (13 Intro × 25 + 58 main × 100 = 6,125 total)', () => {
     expect(cavesCampaign.books).toHaveLength(8);
     expect(iceCampaign.books).toHaveLength(13);
     expect(forestCampaign.books).toHaveLength(5);
@@ -59,21 +69,24 @@ describe('SHIFT 10-biome campaign integrity (65 books · 5,750 levels)', () => {
     expect(minesCampaign.books).toHaveLength(4);
     expect(lunarCampaign.books).toHaveLength(12);
     expect(hiveCampaign.books).toHaveLength(9);
-    expect(allBooks).toHaveLength(65);
+    expect(amberCampaign.books).toHaveLength(2);
+    expect(crystalCampaign.books).toHaveLength(2);
+    expect(meadowCampaign.books).toHaveLength(2);
+    expect(allBooks).toHaveLength(71);
 
     const seenIds = new Set<number>();
     let total = 0;
     for (const book of allBooks) {
       expect(seenIds.has(book.id)).toBe(false);
       seenIds.add(book.id);
-      const isIntro = book.id >= 901 && book.id <= 910;
+      const isIntro = book.id >= 901 && book.id <= 913;
       expect(book.levels).toHaveLength(isIntro ? 25 : 100);
       expect(book.size, `book ${book.id} size`).toBe(book.levels[0].size);
       const inferredColors = new Set(book.levels[0].goals.map((g) => g[0])).size;
       expect(book.colors, `book ${book.id} colors`).toBe(inferredColors);
       total += book.levels.length;
     }
-    expect(total).toBe(5750);
+    expect(total).toBe(6125);
   });
 
   it('live optimal hint solver matches stored `opt` across all 65 books', () => {
@@ -1110,9 +1123,9 @@ describe('Composite human-difficulty scorer & Intro friendliness invariants', ()
     expect(compareDifficulty(dFriendly, dOpaque)).toBeLessThan(0);
   });
 
-  it('all 10 Intro books (250 levels) have zero Turn-1 soft-locks, gentle cliffs, and monotonic composite ranking', () => {
-    const intros = allBooks.filter((b) => b.id >= 901 && b.id <= 910);
-    expect(intros).toHaveLength(10);
+  it('all 13 Intro books (325 levels) have zero Turn-1 soft-locks, gentle cliffs, and monotonic composite ranking', () => {
+    const intros = allBooks.filter((b) => b.id >= 901 && b.id <= 913);
+    expect(intros).toHaveLength(13);
     for (const book of intros) {
       let prev = null as ReturnType<typeof computeDifficulty> | null;
       for (const lv of book.levels) {
@@ -1128,5 +1141,106 @@ describe('Composite human-difficulty scorer & Intro friendliness invariants', ()
         prev = diff;
       }
     }
-  }, 20000);
+  }, 25000);
+
+  it('Amber, Crystal, and Meadow prototype mechanics & loop-free invariants hold', () => {
+    // 1. Amber: seated dot locks as a wall and stops an Ice sliding dot
+    const amberLv = {
+      id: 1,
+      size: 4,
+      opt: 2,
+      solution: 'DR',
+      walls: [],
+      amber: true,
+      pawns: [
+        [0, 1],
+        [1, 4],
+      ] as [number, number][],
+      goals: [
+        [0, 5],
+        [1, 6],
+      ] as [number, number][],
+    };
+    // Move 1: R seats dot 0? No, D on Classic seats dot 0 at 5 (locked!) and dot 1 at 8;
+    // Test Ice stopper: start dot 0 already at goal 5 (locked), dot 1 at 4 slides R -> stops at 4? No, dot 1 at 7 slides L -> stops at 6!
+    const amberIce = {
+      id: 2,
+      size: 4,
+      opt: 1,
+      solution: 'L',
+      walls: [],
+      amber: true,
+      pawns: [
+        [0, 5], // already on goal 5 -> frozen as a wall!
+        [1, 7],
+      ] as [number, number][],
+      goals: [
+        [0, 5],
+        [1, 6],
+      ] as [number, number][],
+    };
+    const outAmber = stepLevel(amberIce, createInitialPawns(amberIce), 'L', 'ice');
+    expect(outAmber.changed).toBe(true);
+    expect(outAmber.nextPawns[0].pos).toBe(5); // stayed frozen!
+    expect(outAmber.nextPawns[1].pos).toBe(6); // stopped against locked dot 0!
+    expect(outAmber.solved).toBe(true);
+    expect(outAmber.lockedIds).toEqual([1]);
+
+    // 2. Crystal: Classic passes through '/' mirror (5->6->2), blocked exit is a no-op, Ice bank-shots 2 mirrors
+    const crystalClassic = {
+      id: 3,
+      size: 4,
+      opt: 1,
+      solution: 'R',
+      walls: [],
+      mirrors: [[6, '/']] as [number, '/' | '\\'][],
+      pawns: [[0, 5]] as [number, number][],
+      goals: [[0, 2]] as [number, number][],
+    };
+    const outCr = stepLevel(crystalClassic, createInitialPawns(crystalClassic), 'R', 'classic');
+    expect(outCr.changed).toBe(true);
+    expect(outCr.midPawns![0].pos).toBe(6);
+    expect(outCr.nextPawns[0].pos).toBe(2);
+    expect(outCr.mirrorBounces).toBe(1);
+    expect(outCr.solved).toBe(true);
+
+    const crystalBlocked = { ...crystalClassic, walls: [2] };
+    const outCrBlk = stepLevel(crystalBlocked, createInitialPawns(crystalBlocked), 'R', 'classic');
+    expect(outCrBlk.changed).toBe(false);
+    expect(outCrBlk.nextPawns[0].pos).toBe(5);
+
+    // Every Crystal campaign level has zero mirror loops
+    for (const book of crystalCampaign.books) {
+      for (const lv of book.levels) {
+        expect(hasMirrorLoop(lv), `Crystal book ${book.id} lv ${lv.id} loop`).toBe(false);
+      }
+    }
+
+    // 3. Meadow: spring vaults 2 cells over a wall; if landing cell is blocked, stops on spring
+    const meadowVault = {
+      id: 4,
+      size: 4,
+      opt: 1,
+      solution: 'R',
+      walls: [2],
+      springs: [1],
+      pawns: [[0, 0]] as [number, number][],
+      goals: [[0, 3]] as [number, number][],
+    };
+    const outMd = stepLevel(meadowVault, createInitialPawns(meadowVault), 'R', 'classic');
+    expect(outMd.changed).toBe(true);
+    expect(outMd.midPawns![0].pos).toBe(1);
+    expect(outMd.nextPawns[0].pos).toBe(3);
+    expect(outMd.sprungIds).toEqual([0]);
+    expect(outMd.solved).toBe(true);
+
+    const meadowBlocked = { ...meadowVault, walls: [2, 3] };
+    const outMdBlk = stepLevel(meadowBlocked, createInitialPawns(meadowBlocked), 'R', 'classic');
+    expect(outMdBlk.changed).toBe(true);
+    expect(outMdBlk.nextPawns[0].pos).toBe(1); // stopped on the spring!
+    expect(outMdBlk.sprungIds).toBeUndefined();
+
+    // Suppress unused variable warning on amberLv sanity check
+    expect(amberLv.amber).toBe(true);
+  });
 });

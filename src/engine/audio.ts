@@ -33,6 +33,12 @@ export const BIOME_OCTAVE_SCALES: Record<Biome, readonly number[]> = {
   lunar: [523.25, 587.33, 659.25, 739.99, 783.99, 880.0, 987.77],
   // Bb major pentatonic (5 notes/oct — warm woody honeycomb kalimba)
   hive: [466.16, 523.25, 587.33, 698.46, 783.99],
+  // D major pentatonic (5 notes/oct — warm resonant amber cello/marimba)
+  amber: [293.66, 329.63, 369.99, 440.0, 493.88],
+  // E major pentatonic (5 notes/oct — bright glass harmonica / celesta)
+  crystal: [659.25, 739.99, 830.61, 987.77, 1108.73],
+  // G major pentatonic upper (5 notes/oct — bright plucked folk harp)
+  meadow: [392.0, 440.0, 493.88, 587.33, 659.25],
 };
 
 /** Resolve any integer scale degree (negative, zero, or >= scale length) in key. */
@@ -74,6 +80,11 @@ export function resolvePrimaryAudioBiome(biomes: Biome | Biome[]): Biome {
   if (list.includes('lunar') && list.includes('mines')) return 'mines';
   if (list.includes('lunar') && list.includes('forest')) return 'forest';
   if (list.includes('lunar') && list.includes('swamp')) return 'swamp';
+  if (list.includes('amber') && list.includes('ice')) return 'amber';
+  if (list.includes('crystal') && list.includes('ice')) return 'crystal';
+  if (list.includes('amber')) return 'amber';
+  if (list.includes('crystal')) return 'crystal';
+  if (list.includes('meadow')) return 'meadow';
   if (list.includes('ice')) return 'ice';
   if (list.includes('lunar')) return 'lunar';
   if (list.includes('hive')) return 'hive';
@@ -474,6 +485,27 @@ class SoundEngine {
     this.noiseBurst(startOffset, 0.016, Math.min(2200, hz * 3.0), 2.8, 0.024 * vol);
   }
 
+  /** Amber: Warm low resonant wood-cello tone */
+  private playAmberTone(hz: number, startOffset: number, duration = 0.28, vol = 1): void {
+    this.tone(hz, startOffset, duration, 0.112 * vol, 'triangle', 0.008);
+    this.tone(hz * 0.5, startOffset, duration * 0.9, 0.042 * vol, 'sine', 0.01);
+    this.tone(hz * 2, startOffset, 0.09, 0.022 * vol, 'sine', 0.004);
+  }
+
+  /** Crystal: Shimmering glass harmonica / celesta ping */
+  private playCrystalCelesta(hz: number, startOffset: number, duration = 0.3, vol = 1): void {
+    this.tone(hz, startOffset, duration, 0.088 * vol, 'sine', 0.003);
+    this.tone(hz * 2, startOffset, duration * 0.55, 0.026 * vol, 'sine', 0.002);
+    this.tone(hz * 3, startOffset, 0.075, 0.014 * vol, 'sine', 0.002);
+  }
+
+  /** Meadow: Crisp acoustic folk pluck */
+  private playMeadowPluck(hz: number, startOffset: number, duration = 0.24, vol = 1): void {
+    this.tone(hz, startOffset, duration, 0.108 * vol, 'triangle', 0.003);
+    this.tone(hz * 2, startOffset, 0.09, 0.032 * vol, 'triangle', 0.002);
+    this.noiseBurst(startOffset, 0.014, 1900, 2.6, 0.02 * vol);
+  }
+
   private normalizeBiomes(biomes: Biome | Biome[]): Biome[] {
     return Array.isArray(biomes) ? (biomes.length > 0 ? biomes : ['caves']) : [biomes];
   }
@@ -489,7 +521,26 @@ class SoundEngine {
     const hasMines = list.includes('mines');
     const hasLunar = list.includes('lunar');
     const hasHive = list.includes('hive');
+    const hasAmber = list.includes('amber');
+    const hasCrystal = list.includes('crystal');
+    const hasMeadow = list.includes('meadow');
     const deg = moveDegree(moveIndex);
+
+    if (hasAmber && hasIce) {
+      const hz = scaleNote('amber', deg);
+      this.playAmberTone(hz, 0, 0.28, 0.88);
+      this.playIceNote(hz * 2, 0.01, 0.18, 0.52);
+      if (newlySeated) this.playAmberTone(scaleNote('amber', deg + 2), 0.03, 0.34, 0.72);
+      return;
+    }
+
+    if (hasCrystal && hasIce) {
+      const hz = scaleNote('crystal', deg);
+      this.playCrystalCelesta(hz, 0, 0.3, 0.9);
+      this.playIceNote(hz * 0.5, 0.01, 0.2, 0.52);
+      if (newlySeated) this.playCrystalCelesta(scaleNote('crystal', deg + 2), 0.03, 0.34, 0.72);
+      return;
+    }
 
     // Cross-biome duets (every campaign hybrid has an explicit branch)
     if (hasForest && hasTemple) {
@@ -724,6 +775,27 @@ class SoundEngine {
       return;
     }
 
+    if (hasAmber) {
+      const hz = scaleNote('amber', deg);
+      this.playAmberTone(hz, 0, 0.26, 1.0);
+      if (newlySeated) this.playAmberTone(scaleNote('amber', deg + 2), 0.03, 0.32, 0.75);
+      return;
+    }
+
+    if (hasCrystal) {
+      const hz = scaleNote('crystal', deg);
+      this.playCrystalCelesta(hz, 0, 0.3, 1.0);
+      if (newlySeated) this.playCrystalCelesta(scaleNote('crystal', deg + 2), 0.03, 0.34, 0.75);
+      return;
+    }
+
+    if (hasMeadow) {
+      const hz = scaleNote('meadow', deg);
+      this.playMeadowPluck(hz, 0, 0.24, 1.0);
+      if (newlySeated) this.playMeadowPluck(scaleNote('meadow', deg + 2), 0.03, 0.28, 0.78);
+      return;
+    }
+
     // Caves: warm A-minor acoustic marimba
     const hz = scaleNote('caves', deg);
     this.playMarimbaNote(hz, 0, 0.18, 1.0);
@@ -780,6 +852,38 @@ class SoundEngine {
     this.noiseBurst(0, 0.095, 780, 1.3, 0.06, 'bandpass');
   }
 
+  /** Amber: Soft mechanical latch click + held low resonant fifth when a dot freezes in amber */
+  playAmberLock(): void {
+    this.noiseBurst(0, 0.022, 1350, 2.4, 0.055, 'bandpass');
+    this.tone(146.83, 0.01, 0.36, 0.095, 'triangle', 0.006); // D3 held low note
+    this.tone(220.0, 0.015, 0.32, 0.062, 'sine', 0.008); // A3 warm fifth
+  }
+
+  /** Crystal: Glass harmonica / celesta ping stepping up in pitch with each bounce */
+  playMirrorBounce(bounceStep = 0): void {
+    const hz = scaleNote('crystal', 2 + bounceStep);
+    this.playCrystalCelesta(hz, 0, 0.22, 0.82);
+  }
+
+  /** Meadow: Short bouncy pluck with upward pitch bend when vaulting off a spring */
+  playSpring(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(280, now);
+    osc.frequency.exponentialRampToValueAtTime(590, now + 0.12);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.115, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+    osc.connect(gain);
+    gain.connect(this.outputNode(ctx));
+    osc.start(now);
+    osc.stop(now + 0.2);
+  }
+
   playBlocked(biomes: Biome | Biome[] = 'caves'): void {
     const list = this.normalizeBiomes(biomes);
     if (list.includes('temple') || list.includes('mines')) {
@@ -820,6 +924,12 @@ class SoundEngine {
       this.playLunarBell(392.0, 0, 0.18, 0.65);
     } else if (list.includes('hive')) {
       this.playHiveKalimba(349.23, 0, 0.14, 0.65);
+    } else if (list.includes('amber')) {
+      this.playAmberTone(220.0, 0, 0.15, 0.65);
+    } else if (list.includes('crystal')) {
+      this.playCrystalCelesta(554.37, 0, 0.16, 0.65);
+    } else if (list.includes('meadow')) {
+      this.playMeadowPluck(329.63, 0, 0.14, 0.65);
     } else {
       this.playMarimbaNote(329.63, 0, 0.11, 0.65);
     }
@@ -842,6 +952,9 @@ class SoundEngine {
     const hasMines = list.includes('mines');
     const hasLunar = list.includes('lunar');
     const hasHive = list.includes('hive');
+    const hasAmber = list.includes('amber');
+    const hasCrystal = list.includes('crystal');
+    const hasMeadow = list.includes('meadow');
 
     const isPerfect = tier === 'trophies';
     const isNear = tier === 'stars3';
@@ -873,6 +986,12 @@ class SoundEngine {
           this.playLunarBell(pickupHz, 0, 0.18, 0.65);
         } else if (primary === 'hive') {
           this.playHiveKalimba(pickupHz, 0, 0.15, 0.65);
+        } else if (primary === 'amber') {
+          this.playAmberTone(pickupHz, 0, 0.16, 0.65);
+        } else if (primary === 'crystal') {
+          this.playCrystalCelesta(pickupHz, 0, 0.17, 0.65);
+        } else if (primary === 'meadow') {
+          this.playMeadowPluck(pickupHz, 0, 0.15, 0.65);
         } else {
           this.playMarimbaNote(pickupHz, 0, 0.13, 0.65);
         }
@@ -1226,6 +1345,36 @@ class SoundEngine {
         [466.16, 587.33, 698.46, 932.33, 1174.66]
       );
       notes.forEach((hz, i) => this.playHiveKalimba(hz, baseDelay + i * 0.068, 0.46, winBoost));
+      return;
+    }
+
+    if (hasAmber) {
+      const notes = pickTier(
+        [293.66, 369.99, 440.0],
+        [293.66, 369.99, 440.0, 587.33],
+        [293.66, 369.99, 440.0, 587.33, 739.99]
+      );
+      notes.forEach((hz, i) => this.playAmberTone(hz, baseDelay + i * 0.075, 0.5, winBoost));
+      return;
+    }
+
+    if (hasCrystal) {
+      const notes = pickTier(
+        [659.25, 830.61, 987.77],
+        [659.25, 830.61, 987.77, 1318.51],
+        [659.25, 830.61, 987.77, 1318.51, 1661.22]
+      );
+      notes.forEach((hz, i) => this.playCrystalCelesta(hz, baseDelay + i * 0.068, 0.52, winBoost));
+      return;
+    }
+
+    if (hasMeadow) {
+      const notes = pickTier(
+        [392.0, 493.88, 587.33],
+        [392.0, 493.88, 587.33, 783.99],
+        [392.0, 493.88, 587.33, 783.99, 987.77]
+      );
+      notes.forEach((hz, i) => this.playMeadowPluck(hz, baseDelay + i * 0.068, 0.46, winBoost));
       return;
     }
 
