@@ -57,22 +57,22 @@ const allBooks: BookData[] = [
   ...meadowCampaign.books,
 ];
 
-describe('SHIFT 13-biome campaign integrity (77 books · 6,725 levels)', () => {
-  it('contains 77 unique-ID books across 13 biomes (13 Intro × 25 + 64 main × 100 = 6,725 total)', () => {
+describe('SHIFT 13-biome campaign integrity (88 books · 7,825 levels)', () => {
+  it('contains 88 unique-ID books across 13 biomes (13 Intro × 25 + 75 main × 100 = 7,825 total)', () => {
     expect(cavesCampaign.books).toHaveLength(8);
     expect(iceCampaign.books).toHaveLength(13);
     expect(forestCampaign.books).toHaveLength(5);
     expect(templeCampaign.books).toHaveLength(3);
     expect(desertCampaign.books).toHaveLength(5);
-    expect(swampCampaign.books).toHaveLength(3);
+    expect(swampCampaign.books).toHaveLength(4);
     expect(tidePoolCampaign.books).toHaveLength(3);
     expect(minesCampaign.books).toHaveLength(4);
     expect(lunarCampaign.books).toHaveLength(12);
-    expect(hiveCampaign.books).toHaveLength(9);
-    expect(amberCampaign.books).toHaveLength(4);
-    expect(crystalCampaign.books).toHaveLength(4);
-    expect(meadowCampaign.books).toHaveLength(4);
-    expect(allBooks).toHaveLength(77);
+    expect(hiveCampaign.books).toHaveLength(10);
+    expect(amberCampaign.books).toHaveLength(7);
+    expect(crystalCampaign.books).toHaveLength(7);
+    expect(meadowCampaign.books).toHaveLength(7);
+    expect(allBooks).toHaveLength(88);
 
     const seenIds = new Set<number>();
     let total = 0;
@@ -86,10 +86,10 @@ describe('SHIFT 13-biome campaign integrity (77 books · 6,725 levels)', () => {
       expect(book.colors, `book ${book.id} colors`).toBe(inferredColors);
       total += book.levels.length;
     }
-    expect(total).toBe(6725);
+    expect(total).toBe(7825);
   });
 
-  it('live optimal hint solver matches stored `opt` across all 77 books', () => {
+  it('live optimal hint solver matches stored `opt` across all 88 books', () => {
     for (const book of allBooks) {
       for (const lv of book.levels) {
         let pawns = createInitialPawns(lv);
@@ -114,7 +114,7 @@ describe('SHIFT 13-biome campaign integrity (77 books · 6,725 levels)', () => {
     }
   }, 60000);
 
-  it('every single level across all 77 books solves in exact `opt` moves', () => {
+  it('every single level across all 88 books solves in exact `opt` moves', () => {
     for (const book of allBooks) {
       for (const lv of book.levels) {
         let pawns = createInitialPawns(lv);
@@ -153,7 +153,7 @@ describe('SHIFT 13-biome campaign integrity (77 books · 6,725 levels)', () => {
     }
   });
 
-  it('live optimal hint solver solves off-path states across all 77 books (including Lunar, Hive & all crossovers)', () => {
+  it('live optimal hint solver solves off-path states across all 88 books (including Lunar, Hive & all crossovers)', () => {
     for (const book of allBooks) {
       const lv = book.levels[20];
       let pawns = createInitialPawns(lv);
@@ -396,8 +396,8 @@ describe('SHIFT 13-biome campaign integrity (77 books · 6,725 levels)', () => {
   });
 });
 
-describe('Desert & Neutral Dot double-ablation quality gate (6 books · 525 levels)', () => {
-  it('every Neutral Dot level (including Dusty Ruins 402) fails both removal and static-wall freeze ablations', () => {
+describe('Desert & Neutral Dot double-ablation quality gate (9 books · 825 levels)', () => {
+  it('every Neutral Dot level (including Dusty Ruins 402, Mirage 1305 & Tumbleweed 1405) fails both removal and static-wall freeze ablations', () => {
     const checkRoving = (book: BookData) => {
       for (const lv of book.levels) {
         const coloredOnly = lv.pawns.filter(([c]) => c >= 0);
@@ -452,7 +452,7 @@ describe('Desert & Neutral Dot double-ablation quality gate (6 books · 525 leve
       }
     };
 
-    for (const id of [905, 9, 401, 107, 501, 402, 1008]) {
+    for (const id of [905, 9, 401, 107, 501, 402, 1008, 1305, 1405]) {
       const book = allBooks.find((b) => b.id === id)!;
       expect(book).toBeDefined();
       checkRoving(book);
@@ -1242,5 +1242,107 @@ describe('Composite human-difficulty scorer & Intro friendliness invariants', ()
 
     // Suppress unused variable warning on amberLv sanity check
     expect(amberLv.amber).toBe(true);
+  });
+
+  it('cross-biome dual-gimmick physics: Lily Springs vault over water, Amber Prism mirror block, Sunken Ruins dual state, Gilded Quarry boulder vs locked dot', () => {
+    // 1. Meadow + Swamp: spring vaults over sunk water (cell 2) without blocking, and stops on spring if landing cell is sunk water
+    const lilySpringsLv = {
+      id: 10,
+      size: 4,
+      opt: 1,
+      solution: 'R',
+      walls: [],
+      springs: [1],
+      pads: [2], // already sunk (intactPads = []) -> cell 2 is open water!
+      pawns: [[0, 0]] as [number, number][],
+      goals: [[0, 3]] as [number, number][],
+    };
+    const outVaultWater = stepLevel(lilySpringsLv, createInitialPawns(lilySpringsLv), 'R', 'classic', [], []);
+    expect(outVaultWater.changed).toBe(true);
+    expect(outVaultWater.nextPawns[0].pos).toBe(3);
+    expect(outVaultWater.sprungIds).toEqual([0]);
+    expect(outVaultWater.solved).toBe(true);
+
+    // Intact pad in the middle cell is NOT touched/sunk when vaulted over!
+    const outOverIntact = stepLevel(lilySpringsLv, createInitialPawns(lilySpringsLv), 'R', 'classic', [], [2]);
+    expect(outOverIntact.nextPads).toEqual([2]);
+    expect(outOverIntact.sunkPads).toBeUndefined();
+
+    // Sunk water on the landing cell (3) makes the dot stop safely on the spring (1)
+    const lilyLandWater = { ...lilySpringsLv, pads: [3] };
+    const outStopOnSpring = stepLevel(lilyLandWater, createInitialPawns(lilyLandWater), 'R', 'classic', [], []);
+    expect(outStopOnSpring.nextPawns[0].pos).toBe(1);
+    expect(outStopOnSpring.sprungIds).toBeUndefined();
+
+    // 2. Amber + Crystal: locked seated dot sitting on a mirror exit blocks deflection (no-op)
+    const amberPrismLv = {
+      id: 11,
+      size: 4,
+      opt: 1,
+      solution: 'R',
+      walls: [],
+      amber: true,
+      mirrors: [[6, '/']] as [number, '/' | '\\'][],
+      pawns: [
+        [0, 2], // already on goal 2 -> locked solid on mirror exit!
+        [1, 5], // tries to bounce 5 -> 6 ('/') -> 2 (blocked!)
+      ] as [number, number][],
+      goals: [
+        [0, 2],
+        [1, 1],
+      ] as [number, number][],
+    };
+    const outAmberMir = stepLevel(amberPrismLv, createInitialPawns(amberPrismLv), 'R', 'classic');
+    expect(outAmberMir.changed).toBe(false);
+    expect(outAmberMir.nextPawns[0].pos).toBe(2);
+    expect(outAmberMir.nextPawns[1].pos).toBe(5);
+
+    // 3. Amber + Mines: boulder cannot be shoved into a locked Amber dot
+    const gildedLv = {
+      id: 12,
+      size: 4,
+      opt: 1,
+      solution: 'R',
+      walls: [],
+      amber: true,
+      boulders: [1],
+      pawns: [
+        [0, 2], // locked on goal 2
+        [1, 0], // tries to shove boulder 1 -> 2 (blocked by locked dot!)
+      ] as [number, number][],
+      goals: [
+        [0, 2],
+        [1, 1],
+      ] as [number, number][],
+    };
+    const outGilded = stepLevel(gildedLv, createInitialPawns(gildedLv), 'R', 'classic', [], [], [1]);
+    expect(outGilded.changed).toBe(false);
+    expect(outGilded.nextBoulders).toEqual([1]);
+
+    // 4. Swamp + Temple: one move simultaneously shatters a brick and sinks a vacated lily pad
+    const sunkenLv = {
+      id: 13,
+      size: 4,
+      opt: 1,
+      solution: 'R',
+      walls: [],
+      cracked: [1],
+      pads: [4],
+      pawns: [
+        [0, 0], // bumps brick at 1 -> shatters it
+        [1, 4], // leaves pad at 4 -> sinks it!
+      ] as [number, number][],
+      goals: [
+        [0, 0],
+        [1, 5],
+      ] as [number, number][],
+    };
+    const outSunken = stepLevel(sunkenLv, createInitialPawns(sunkenLv), 'R', 'classic', [1], [4]);
+    expect(outSunken.changed).toBe(true);
+    expect(outSunken.brokenCracked).toEqual([1]);
+    expect(outSunken.nextCracked).toEqual([]);
+    expect(outSunken.sunkPads).toEqual([4]);
+    expect(outSunken.nextPads).toEqual([]);
+    expect(outSunken.solved).toBe(true);
   });
 });

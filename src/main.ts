@@ -700,6 +700,10 @@ class ShiftApp {
       const kind = outcome.frameKind ?? 'drift';
       const moveIdx = this.historyIndex - 1;
       this.boardView?.updatePawns(renderPlan.immediate.pawns, outcome.blockedIds, dir, outcome.maxSlideCells);
+      if (outcome.sunkPads && outcome.sunkPads.length > 0) {
+        this.boardView?.updatePads(nextPads, outcome.sunkPads);
+        if (!outcome.solved) sound.playSink();
+      }
       if (renderPlan.immediate.boulders) this.boardView?.updateBoulders(renderPlan.immediate.boulders);
       sound.playMove(moveIdx, false, ctx.biomes);
       if (outcome.pushedBoulders && outcome.pushedBoulders.length > 0) sound.playBoulderPush();
@@ -731,6 +735,9 @@ class ShiftApp {
           this.driftTimer = window.setTimeout(() => playFrame(idx + 1), stepMs);
         } else {
           this.driftTimer = null;
+          if (!outcome.solved && outcome.lockedIds && outcome.lockedIds.length > 0) {
+            sound.playAmberLock();
+          }
           if (!outcome.solved && outcome.newlySeatedIds.length > 0) haptics.seated();
         }
       };
@@ -754,8 +761,8 @@ class ShiftApp {
 
     if (outcome.solved) {
       if (outcome.brokenCracked && outcome.brokenCracked.length > 0) sound.playShatter();
-      else if (outcome.sunkPads && outcome.sunkPads.length > 0) sound.playSink();
-      else if (outcome.pushedBoulders && outcome.pushedBoulders.length > 0) sound.playBoulderPush();
+      if (outcome.sunkPads && outcome.sunkPads.length > 0) sound.playSink();
+      if (outcome.pushedBoulders && outcome.pushedBoulders.length > 0) sound.playBoulderPush();
       this.completeSolve(ctx.level, ctx.mode, ctx.biomes);
     } else {
       const newlySeated = outcome.newlySeatedIds.length > 0;
@@ -764,21 +771,12 @@ class ShiftApp {
       const pushed = Boolean(outcome.pushedBoulders && outcome.pushedBoulders.length > 0);
       const amberLocked = Boolean(outcome.lockedIds && outcome.lockedIds.length > 0);
       sound.playMove(this.historyIndex - 1, newlySeated && !amberLocked, ctx.biomes);
-      if (shattered) {
-        sound.playShatter();
-        haptics.shatter();
-      } else if (sunk) {
-        sound.playSink();
-        haptics.seated();
-      } else if (pushed) {
-        sound.playBoulderPush();
-        haptics.seated();
-      } else if (amberLocked) {
-        sound.playAmberLock();
-        haptics.seated();
-      } else if (newlySeated) {
-        haptics.seated();
-      }
+      if (shattered) sound.playShatter();
+      if (sunk) sound.playSink();
+      if (pushed) sound.playBoulderPush();
+      if (amberLocked) sound.playAmberLock();
+      if (shattered) haptics.shatter();
+      else if (sunk || pushed || amberLocked || newlySeated) haptics.seated();
       this.updatePlayHud();
     }
   }

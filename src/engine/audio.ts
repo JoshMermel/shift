@@ -81,8 +81,19 @@ export function resolvePrimaryAudioBiome(biomes: Biome | Biome[]): Biome {
   if (list.includes('lunar') && list.includes('forest')) return 'forest';
   if (list.includes('lunar') && list.includes('swamp')) return 'swamp';
   if (list.includes('amber') && list.includes('ice')) return 'amber';
+  if (list.includes('amber') && list.includes('temple')) return 'amber';
+  if (list.includes('amber') && list.includes('lunar')) return 'amber';
+  if (list.includes('amber') && list.includes('mines')) return 'amber';
+  if (list.includes('amber') && list.includes('hive')) return 'amber';
+  if (list.includes('amber') && list.includes('crystal')) return 'crystal';
   if (list.includes('crystal') && list.includes('ice')) return 'crystal';
+  if (list.includes('crystal') && list.includes('lunar')) return 'crystal';
+  if (list.includes('crystal') && list.includes('desert')) return 'desert';
   if (list.includes('meadow') && list.includes('ice')) return 'meadow';
+  if (list.includes('meadow') && list.includes('swamp')) return 'meadow';
+  if (list.includes('meadow') && list.includes('desert')) return 'desert';
+  if (list.includes('meadow') && list.includes('lunar')) return 'meadow';
+  if (list.includes('swamp') && list.includes('temple')) return 'swamp';
   if (list.includes('amber')) return 'amber';
   if (list.includes('crystal')) return 'crystal';
   if (list.includes('meadow')) return 'meadow';
@@ -535,6 +546,46 @@ class SoundEngine {
       return;
     }
 
+    if (hasAmber && hasCrystal) {
+      const hz = scaleNote('crystal', deg);
+      this.playCrystalCelesta(hz, 0, 0.28, 0.82);
+      this.playAmberTone(hz * 0.5, 0.008, 0.26, 0.62);
+      if (newlySeated) this.playCrystalCelesta(scaleNote('crystal', deg + 2), 0.03, 0.34, 0.72);
+      return;
+    }
+
+    if (hasAmber && hasTemple) {
+      const hz = scaleNote('amber', deg);
+      this.playAmberTone(hz, 0, 0.26, 0.88);
+      this.playDrumHit(scaleNote('temple', deg), 0, 0.13, 0.52);
+      if (newlySeated) this.playChoirNote(440.0, 0.02, 0.44, 0.68); // A4 (in D major & E minor)
+      return;
+    }
+
+    if (hasAmber && hasLunar) {
+      const hz = scaleNote('amber', deg);
+      this.playAmberTone(hz, 0, 0.26, 0.86);
+      this.playLunarBell(hz * 2, 0.012, 0.25, 0.48);
+      if (newlySeated) this.playLunarBell(scaleNote('amber', deg + 2) * 2, 0.03, 0.32, 0.7);
+      return;
+    }
+
+    if (hasAmber && hasMines) {
+      const hz = scaleNote('amber', deg);
+      this.playAmberTone(hz, 0, 0.25, 0.84);
+      this.playMinesPluck(hz * 0.5, 0.008, 0.22, 0.58);
+      if (newlySeated) this.playAmberTone(scaleNote('amber', deg + 2), 0.03, 0.32, 0.72);
+      return;
+    }
+
+    if (hasAmber && hasHive) {
+      const hz = scaleNote('amber', deg);
+      this.playAmberTone(hz, 0, 0.26, 0.82);
+      this.playHiveKalimba(hz * 2, 0.01, 0.22, 0.52);
+      if (newlySeated) this.playAmberTone(scaleNote('amber', deg + 2), 0.03, 0.32, 0.72);
+      return;
+    }
+
     if (hasCrystal && hasIce) {
       const hz = scaleNote('crystal', deg);
       this.playCrystalCelesta(hz, 0, 0.3, 0.9);
@@ -543,11 +594,59 @@ class SoundEngine {
       return;
     }
 
+    if (hasCrystal && hasLunar) {
+      const hz = scaleNote('crystal', deg);
+      this.playCrystalCelesta(hz, 0, 0.28, 0.84);
+      this.playLunarBell(hz * 0.5, 0.012, 0.26, 0.52);
+      if (newlySeated) this.playCrystalCelesta(scaleNote('crystal', deg + 2), 0.03, 0.34, 0.72);
+      return;
+    }
+
+    if (hasCrystal && hasDesert) {
+      const hz = scaleNote('desert', deg);
+      this.playOudPluck(hz, 0, 0.25, 0.86);
+      this.playCrystalCelesta(hz * 2, 0.01, 0.26, 0.48);
+      if (newlySeated) this.playCrystalCelesta(scaleNote('desert', deg + 2) * 2, 0.03, 0.32, 0.68);
+      return;
+    }
+
     if (hasMeadow && hasIce) {
       const hz = scaleNote('meadow', deg);
       this.playMeadowPluck(hz, 0, 0.24, 0.88);
       this.playIceNote(hz * 2, 0.01, 0.18, 0.5);
       if (newlySeated) this.playMeadowPluck(scaleNote('meadow', deg + 2), 0.03, 0.3, 0.72);
+      return;
+    }
+
+    if (hasMeadow && hasSwamp) {
+      const hz = scaleNote('meadow', deg);
+      this.playMeadowPluck(hz, 0, 0.24, 0.84);
+      this.playSwampWood(hz * 0.5, 0.008, 0.22, 0.56);
+      if (newlySeated) this.playMeadowPluck(scaleNote('meadow', deg + 2), 0.03, 0.3, 0.72);
+      return;
+    }
+
+    if (hasMeadow && hasDesert) {
+      const hz = scaleNote('desert', deg);
+      this.playOudPluck(hz, 0, 0.24, 0.84);
+      this.playMeadowPluck(hz * 2, 0.01, 0.22, 0.52);
+      if (newlySeated) this.playMeadowPluck(scaleNote('desert', deg + 2) * 2, 0.03, 0.28, 0.68);
+      return;
+    }
+
+    if (hasMeadow && hasLunar) {
+      const hz = scaleNote('meadow', deg);
+      this.playMeadowPluck(hz, 0, 0.24, 0.84);
+      this.playLunarBell(hz * 2, 0.012, 0.24, 0.48);
+      if (newlySeated) this.playLunarBell(scaleNote('meadow', deg + 2) * 2, 0.03, 0.3, 0.68);
+      return;
+    }
+
+    if (hasSwamp && hasTemple) {
+      const hz = scaleNote('swamp', deg);
+      this.playSwampWood(hz, 0, 0.23, 0.88);
+      this.playDrumHit(scaleNote('temple', deg), 0, 0.13, 0.54);
+      if (newlySeated) this.playChoirNote(392.0, 0.02, 0.44, 0.66); // G4 (in E Dorian & E minor)
       return;
     }
 

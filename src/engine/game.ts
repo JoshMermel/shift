@@ -335,11 +335,11 @@ function assertSupportedCombos(board: CompiledBoard): void {
   const { hasLinks, hasCracked, hasPads, hasCurrents, hasBoulders, hasAmber, hasMirrors, hasSprings } = board;
   if (
     (hasLinks && (hasPads || hasCurrents || hasBoulders || hasAmber || hasMirrors || hasSprings)) ||
-    (hasMirrors && (hasCracked || hasPads || hasCurrents || hasBoulders || hasAmber || hasSprings)) ||
-    (hasSprings && (hasCracked || hasPads || hasCurrents || hasBoulders || hasAmber)) ||
-    (hasAmber && (hasCracked || hasPads || hasCurrents || hasBoulders)) ||
+    (hasMirrors && (hasCracked || hasPads || hasCurrents || hasBoulders || hasSprings)) ||
+    (hasSprings && (hasCracked || hasCurrents || hasBoulders || hasAmber)) ||
+    (hasAmber && (hasPads || hasCurrents)) ||
     (hasCurrents && (hasPads || hasCracked)) ||
-    (hasPads && (hasCracked || hasBoulders)) ||
+    (hasPads && hasBoulders) ||
     (hasCracked && hasBoulders)
   ) {
     throw new Error('Unsupported gimmick combination in stepLevel');
@@ -524,6 +524,7 @@ function stepLinkedCore(
  */
 function stepCrystalCore(
   board: CompiledBoard,
+  pawnColors: ArrayLike<number>,
   inPos: ArrayLike<number>,
   dir: Direction,
   mode: GameMode,
@@ -531,15 +532,17 @@ function stepCrystalCore(
   scratch: StepScratch,
   trace: StepTrace | null
 ): CoreStepResult {
-  const { size, nCells, walls, mirrorType } = board;
+  const { size, nCells, walls, mirrorType, hasAmber, goalColorAt } = board;
   const nPawns = outPos.length;
   const startDirIdx = DIR_IDX[dir];
-  const { entPos, entTarget, entCanDrift, entDir, entNextDir, entActive, statOcc, tCount, slid } = scratch;
+  const { entPos, entTarget, entCanDrift, entDir, entNextDir, entActive, statOcc, tCount, slid, locked } = scratch;
 
   for (let i = 0; i < nPawns; i++) {
     entPos[i] = inPos[i];
     entDir[i] = startDirIdx;
-    entActive[i] = 1;
+    const isLocked = hasAmber && pawnColors[i] >= 0 && goalColorAt[inPos[i]] === pawnColors[i];
+    locked[i] = isLocked ? 1 : 0;
+    entActive[i] = isLocked ? 0 : 1;
     if (trace) slid[i] = 0;
   }
 
@@ -689,21 +692,33 @@ function stepCrystalCore(
 function stepMeadowCore(
   board: CompiledBoard,
   inPos: ArrayLike<number>,
+  inPadsMask: number,
   dir: Direction,
   mode: GameMode,
   outPos: Int16Array,
   scratch: StepScratch,
   trace: StepTrace | null
 ): CoreStepResult {
-  const { size, walls, isSpring } = board;
+  const { size, walls, isSpring, hasPads, padIdxAt } = board;
   const [dr, dc] = DIR_DELTA[dir];
   const nPawns = outPos.length;
   const { entPos, entTarget, entFallback, entCanDrift, entActive, entFlag, statOcc, tCount, slid } = scratch;
 
+  const isWater = (cell: number): boolean => {
+    if (!hasPads) return false;
+    const pi = padIdxAt[cell];
+    return pi >= 0 && !((inPadsMask >>> pi) & 1);
+  };
+
+  let touchedPads = 0;
   for (let i = 0; i < nPawns; i++) {
     entPos[i] = inPos[i];
     entActive[i] = 1;
     if (trace) slid[i] = 0;
+    if (hasPads) {
+      const pi = padIdxAt[inPos[i]];
+      if (pi >= 0 && ((inPadsMask >>> pi) & 1)) touchedPads |= 1 << pi;
+    }
   }
 
   let sprungFlags: Uint8Array | null = null;
@@ -732,15 +747,16 @@ function stepMeadowCore(
         continue;
       }
       const step1 = nr * size + nc;
-      if (walls[step1]) {
+      if (walls[step1] || isWater(step1)) {
         entActive[i] = 0;
         continue;
       }
       if (isSpring[step1]) {
         const lr = nr + dr * 2;
         const lc = nc + dc * 2;
-        if (lr >= 0 && lr < size && lc >= 0 && lc < size && !walls[lr * size + lc]) {
-          entTarget[i] = lr * size + lc;
+        const landCell = lr * size + lc;
+        if (lr >= 0 && lr < size && lc >= 0 && lc < size && !walls[landCell] && !isWater(landCell)) {
+          entTarget[i] = landCell;
           entFallback[i] = step1;
           entFlag[i] = 1;
           entCanDrift[i] = 1;
@@ -814,6 +830,10 @@ function stepMeadowCore(
           if (isSpring[entTarget[i]]) entActive[i] = 0; // landed on spring because vault was blocked
         }
         entPos[i] = entTarget[i];
+        if (hasPads) {
+          const pi = padIdxAt[entPos[i]];
+          if (pi >= 0) touchedPads |= 1 << pi;
+        }
       } else {
         entActive[i] = 0;
       }
@@ -823,6 +843,17 @@ function stepMeadowCore(
 
   for (let i = 0; i < nPawns; i++) outPos[i] = entPos[i];
 
+  let nextPadsMask = inPadsMask;
+  let sunkMask = 0;
+  if (hasPads && touchedPads) {
+    for (let i = 0; i < nPawns; i++) {
+      const pi = padIdxAt[outPos[i]];
+      if (pi >= 0) touchedPads &= ~(1 << pi);
+    }
+    sunkMask = inPadsMask & touchedPads;
+    nextPadsMask = inPadsMask & ~touchedPads;
+  }
+
   if (trace && sprungFlags && springEntry) {
     let maxS = 0;
     let anySprung = false;
@@ -831,6 +862,7 @@ function stepMeadowCore(
       if (sprungFlags[i]) anySprung = true;
     }
     trace.maxSlideCells = maxS;
+    trace.sunkMask = sunkMask;
     if (anySprung) {
       trace.sprungPawnFlags = sprungFlags;
       trace.midPos = Array.from(outPos, (fp, i) => (springEntry![i] >= 0 ? springEntry![i] : fp));
@@ -839,7 +871,7 @@ function stepMeadowCore(
     }
   }
 
-  return { crackedMask: 0, padsMask: 0 };
+  return { crackedMask: 0, padsMask: hasPads ? nextPadsMask : 0 };
 }
 
 /**
@@ -1171,9 +1203,9 @@ export function stepLevel(
   const res = board.hasLinks
     ? stepLinkedCore(board, units, inPos, inCrackedMask, dir, mode, outPos, scratch, trace)
     : board.hasMirrors
-      ? stepCrystalCore(board, inPos, dir, mode, outPos, scratch, trace)
+      ? stepCrystalCore(board, pawnColors, inPos, dir, mode, outPos, scratch, trace)
       : board.hasSprings
-        ? stepMeadowCore(board, inPos, dir, mode, outPos, scratch, trace)
+        ? stepMeadowCore(board, inPos, inPadsMask, dir, mode, outPos, scratch, trace)
         : stepUnlinkedCore(
             board,
             pawnColors,
@@ -1478,7 +1510,7 @@ export function computeOptimalHintDetailed(
   const board = getCompiledBoard(level);
   assertSupportedCombos(board);
 
-  const { size, nCells, walls, hasLinks, hasCracked, hasPads, hasCurrents, hasBoulders, hasAmber, hasMirrors, hasSprings } =
+  const { size, nCells, walls, hasLinks, hasCracked, hasPads, hasCurrents, hasBoulders, hasMirrors, hasSprings } =
     board;
   const bits = size <= 5 ? 5 : 6;
   const cellMask = (1 << bits) - 1;
@@ -1512,7 +1544,7 @@ export function computeOptimalHintDetailed(
   // --------------------------------------------------------------------------
   const numNeutral = currentPawns.filter((p) => p.color < 0).length;
   const numEmpty = nCells - level.walls.length - nPawns;
-  const hasStatefulOrMoveGimmicks = hasCracked || hasPads || hasCurrents || hasBoulders || hasAmber || hasMirrors || hasSprings;
+  const hasStatefulOrMoveGimmicks = hasCracked || hasPads || hasCurrents || hasBoulders || hasMirrors || hasSprings;
 
   if (!hasStatefulOrMoveGimmicks && numNeutral > numEmpty && numEmpty >= 1) {
     // Reorder pawns: colored first (keeping linked pairs at [0, 1] if linked), then neutral
@@ -1656,11 +1688,10 @@ export function computeOptimalHintDetailed(
   const inBld = new Int16Array(nBoulders);
   const outBld = new Int16Array(nBoulders);
 
-  const extraBits = activeCracked
-    ? board.crackedCells.length
-    : hasPads
-      ? board.padCells.length
-      : nBoulders * bits;
+  const crackedBits = activeCracked ? board.crackedCells.length : 0;
+  const padBits = hasPads ? board.padCells.length : 0;
+  const boulderBits = nBoulders * bits;
+  const extraBits = crackedBits + padBits + boulderBits;
   const posSlots = hasLinks ? units.length : nPawns;
   const fitsIn30Bits = posSlots * bits + extraBits <= 30;
 
@@ -1745,6 +1776,11 @@ export function computeOptimalHintDetailed(
     }
     const tmpSlots = new Int16Array(nPawns);
     const tmpBld = new Int16Array(nBoulders);
+    const crackedShift = extraShift;
+    const crackedMaskBits = (1 << crackedBits) - 1;
+    const padShift = crackedShift + crackedBits;
+    const padMaskBits = (1 << padBits) - 1;
+    const boulderShift = padShift + padBits;
 
     const packUnlinked = (pos: Int16Array, cmask: number, pmask: number, blds: Int16Array): number => {
       for (let i = 0; i < nPawns; i++) tmpSlots[i] = pos[perm[i]];
@@ -1754,24 +1790,22 @@ export function computeOptimalHintDetailed(
       }
       let key = 0;
       for (let i = 0; i < nPawns; i++) key |= tmpSlots[i] << (bits * i);
-      if (activeCracked) key |= cmask << extraShift;
-      else if (hasPads) key |= pmask << extraShift;
-      else if (nBoulders > 0) {
+      if (crackedBits > 0) key |= (cmask & crackedMaskBits) << crackedShift;
+      if (padBits > 0) key |= (pmask & padMaskBits) << padShift;
+      if (nBoulders > 0) {
         for (let i = 0; i < nBoulders; i++) tmpBld[i] = blds[i];
         if (nBoulders > 1) sortGroupInPlace(tmpBld, 0, nBoulders);
-        for (let i = 0; i < nBoulders; i++) key |= tmpBld[i] << (extraShift + bits * i);
+        for (let i = 0; i < nBoulders; i++) key |= tmpBld[i] << (boulderShift + bits * i);
       }
       return key;
     };
 
     const unpackUnlinked = (key: number, dstPos: Int16Array, dstBld: Int16Array): [number, number] => {
       for (let i = 0; i < nPawns; i++) dstPos[perm[i]] = (key >>> (bits * i)) & cellMask;
-      let cm = 0;
-      let pm = 0;
-      if (activeCracked) cm = key >>> extraShift;
-      else if (hasPads) pm = key >>> extraShift;
-      else if (nBoulders > 0) {
-        for (let i = 0; i < nBoulders; i++) dstBld[i] = (key >>> (extraShift + bits * i)) & cellMask;
+      const cm = crackedBits > 0 ? (key >>> crackedShift) & crackedMaskBits : 0;
+      const pm = padBits > 0 ? (key >>> padShift) & padMaskBits : 0;
+      if (nBoulders > 0) {
+        for (let i = 0; i < nBoulders; i++) dstBld[i] = (key >>> (boulderShift + bits * i)) & cellMask;
       }
       return [cm, pm];
     };
@@ -1790,9 +1824,9 @@ export function computeOptimalHintDetailed(
       stepKey: (key, dir) => {
         const [cm, pm] = unpackUnlinked(key, inPos, inBld);
         const res = hasMirrors
-          ? stepCrystalCore(board, inPos, dir, mode, outPos, scratch, null)
+          ? stepCrystalCore(board, pawnColors, inPos, dir, mode, outPos, scratch, null)
           : hasSprings
-            ? stepMeadowCore(board, inPos, dir, mode, outPos, scratch, null)
+            ? stepMeadowCore(board, inPos, pm, dir, mode, outPos, scratch, null)
             : stepUnlinkedCore(
                 board,
                 pawnColors,
@@ -1857,9 +1891,9 @@ export function computeOptimalHintDetailed(
       const res = hasLinks
         ? stepLinkedCore(board, units, inPos, cm, dir, mode, outPos, scratch, null)
         : hasMirrors
-          ? stepCrystalCore(board, inPos, dir, mode, outPos, scratch, null)
+          ? stepCrystalCore(board, pawnColors, inPos, dir, mode, outPos, scratch, null)
           : hasSprings
-            ? stepMeadowCore(board, inPos, dir, mode, outPos, scratch, null)
+            ? stepMeadowCore(board, inPos, pm, dir, mode, outPos, scratch, null)
             : stepUnlinkedCore(board, pawnColors, inPos, cm, pm, inBld, nBoulders, dir, mode, outPos, outBld, scratch, null);
       return packString(outPos, res.crackedMask, res.padsMask, outBld);
     },
