@@ -725,7 +725,7 @@ class ShiftApp {
 
     this.boardView?.updatePawns(renderPlan.immediate.pawns, outcome.blockedIds, dir, outcome.maxSlideCells);
     if (outcome.brokenCracked && outcome.brokenCracked.length > 0) {
-      this.boardView?.updateCracked(nextCracked, outcome.brokenCracked);
+      this.boardView?.updateCracked(nextCracked, outcome.brokenCracked, dir, outcome.maxSlideCells);
     }
     if (outcome.sunkPads && outcome.sunkPads.length > 0) {
       this.boardView?.updatePads(nextPads, outcome.sunkPads);

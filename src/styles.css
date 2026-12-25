@@ -536,18 +536,36 @@ h1 {
 }
 
 /* One-use Crumbling Bricks (Temple & Ice+Temple): flat staggered masonry bricks with crisp mortar + hairline crack */
+.board-shell {
+  --brick-bg: #c87d4e;
+  --brick-alt: #d68e5e;
+  --brick-border: #5c2d16;
+  --brick-crack: #36190a;
+}
+
+.board-shell.biome-ice {
+  --brick-bg: #6fb1d6;
+  --brick-alt: #84c2e3;
+  --brick-border: #1b4660;
+  --brick-crack: #0c2638;
+}
+
 .cracked-tile {
   position: absolute;
   inset: 0;
   border-radius: inherit;
   overflow: hidden;
-  background: #c87d4e;
-  border: 2px solid #5c2d16;
-  color: #5c2d16;
+  background: var(--brick-bg);
+  border: 2px solid var(--brick-border);
+  color: var(--brick-border);
   display: grid;
   place-items: center;
   pointer-events: none;
-  transition: opacity 150ms ease, transform 150ms ease;
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+
+.cracked-tile.is-instant-break {
+  transition: none;
 }
 
 .cracked-tile.is-shattered {
@@ -562,26 +580,97 @@ h1 {
 }
 
 .brick-alt {
-  fill: #d68e5e;
+  fill: var(--brick-alt);
 }
 
 .brick-crack {
-  stroke: #36190a;
+  stroke: var(--brick-crack);
 }
 
-/* Hybrid Ice + Temple (Crumbling Ice): crisp frosted ice-brick masonry */
-.board-shell.biome-ice .cracked-tile {
-  background: #6fb1d6;
-  border-color: #1b4660;
-  color: #1b4660;
+/* Subtle flat rubble chips remaining in cell corners after a brick shatters */
+.cracked-rubble {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 160ms ease;
 }
 
-.board-shell.biome-ice .brick-alt {
-  fill: #84c2e3;
+.cracked-rubble.is-visible {
+  opacity: 0.34;
 }
 
-.board-shell.biome-ice .brick-crack {
-  stroke: #0c2638;
+.cracked-rubble-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  fill: var(--brick-bg);
+}
+
+/* Dedicated transient FX layer for flat brick break-apart shards */
+.fx-layer {
+  position: absolute;
+  inset: 6px;
+  pointer-events: none;
+  z-index: 4;
+  overflow: visible;
+}
+
+.board-shell.grid-large .fx-layer {
+  inset: 5px;
+}
+
+.brick-burst {
+  --col: 0;
+  --row: 0;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc((100% - (var(--grid-size) - 1) * var(--gap)) / var(--grid-size));
+  height: calc((100% - (var(--grid-size) - 1) * var(--gap)) / var(--grid-size));
+  transform: translate(
+    calc(var(--col) * (100% + var(--gap))),
+    calc(var(--row) * (100% + var(--gap)))
+  );
+  pointer-events: none;
+}
+
+.brick-shard {
+  position: absolute;
+  border-radius: 3px;
+  background: var(--brick-bg);
+  border: 2px solid var(--brick-border);
+  will-change: transform, opacity;
+}
+
+.brick-shard.shard-tl {
+  top: 4%;
+  left: 4%;
+  width: 44%;
+  height: 36%;
+  background: var(--brick-alt);
+}
+
+.brick-shard.shard-tr {
+  top: 6%;
+  right: 4%;
+  width: 42%;
+  height: 38%;
+}
+
+.brick-shard.shard-bl {
+  bottom: 5%;
+  left: 5%;
+  width: 41%;
+  height: 39%;
+}
+
+.brick-shard.shard-br {
+  bottom: 4%;
+  right: 4%;
+  width: 44%;
+  height: 36%;
+  background: var(--brick-alt);
 }
 
 /* Swamp Sinking Lily Pads: green lily pad floats right over teal water, then sinks away leaving only the water */
@@ -1762,6 +1851,7 @@ h1 {
   .boulder-slot,
   .pawn-disc,
   .cracked-tile,
+  .cracked-rubble,
   .pad-leaf,
   .hint-overlay,
   .win-overlay,

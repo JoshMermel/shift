@@ -30,12 +30,14 @@ export class BoardView {
   readonly root: HTMLDivElement;
   private gridEl: HTMLDivElement;
   private pawnsLayer: HTMLDivElement;
+  private fxLayer: HTMLDivElement;
   private hintOverlay: HTMLDivElement;
   private pawnEls = new Map<number, HTMLDivElement>();
   private coloredPawnEls: { el: HTMLDivElement; color: number }[] = [];
   private coloredGoalEls: { el: HTMLDivElement; color: number }[] = [];
   private boulderEls: HTMLDivElement[] = [];
-  private crackedEls = new Map<number, HTMLDivElement>();
+  private crackedEls = new Map<number, { tile: HTMLDivElement; rubble: HTMLDivElement }>();
+  private crackedTimers: number[] = [];
   private padEls = new Map<number, HTMLDivElement>();
   private linkRefs: LinkBarRef[] = [];
   private level: LevelData | null = null;
@@ -53,10 +55,18 @@ export class BoardView {
     this.pawnsLayer = document.createElement('div');
     this.pawnsLayer.className = 'pawns-layer';
 
+    this.fxLayer = document.createElement('div');
+    this.fxLayer.className = 'fx-layer';
+
     this.hintOverlay = document.createElement('div');
     this.hintOverlay.className = 'hint-overlay';
 
-    this.root.append(this.gridEl, this.pawnsLayer, this.hintOverlay);
+    this.root.append(this.gridEl, this.pawnsLayer, this.fxLayer, this.hintOverlay);
+  }
+
+  private clearCrackedTimers(): void {
+    for (const id of this.crackedTimers) window.clearTimeout(id);
+    this.crackedTimers = [];
   }
 
   private reducedMotion(): boolean {
@@ -90,6 +100,8 @@ export class BoardView {
     this.level = level;
     this.mode = mode;
     this.clearHint();
+    this.clearCrackedTimers();
+    this.fxLayer.innerHTML = '';
     const fallbackBiome: Biome = mode === 'ice' ? 'ice' : 'caves';
     const biomeList = Array.isArray(biomes) ? (biomes.length > 0 ? biomes : [fallbackBiome]) : [biomes];
     const primaryBiome = biomeList[0];
@@ -174,9 +186,23 @@ export class BoardView {
       }
 
       if (allCrackedSet.has(pos)) {
+        const shattered = !intactSet.has(pos);
+        const rubbleEl = document.createElement('div');
+        rubbleEl.className = 'cracked-rubble';
+        if (shattered) rubbleEl.classList.add('is-visible');
+        rubbleEl.innerHTML = `
+          <svg viewBox="0 0 40 40" class="cracked-rubble-svg" aria-hidden="true">
+            <rect x="4" y="5" width="5.5" height="3.5" rx="0.8" transform="rotate(-14 6.7 6.7)" />
+            <rect x="30" y="6" width="4.5" height="3.2" rx="0.8" transform="rotate(18 32.2 7.6)" />
+            <rect x="29" y="31" width="5.5" height="3.5" rx="0.8" transform="rotate(-12 31.7 32.7)" />
+            <rect x="5" y="32" width="4" height="3" rx="0.8" transform="rotate(16 7 33.5)" />
+          </svg>
+        `;
+        cell.appendChild(rubbleEl);
+
         const crackedEl = document.createElement('div');
         crackedEl.className = 'cracked-tile';
-        if (!intactSet.has(pos)) crackedEl.classList.add('is-shattered');
+        if (shattered) crackedEl.classList.add('is-shattered');
         crackedEl.innerHTML = `
           <svg viewBox="0 0 40 40" class="cracked-svg" aria-hidden="true">
             <rect x="0" y="0" width="20" height="13.5" class="brick-alt" />
@@ -188,7 +214,7 @@ export class BoardView {
           </svg>
         `;
         cell.appendChild(crackedEl);
-        this.crackedEls.set(pos, crackedEl);
+        this.crackedEls.set(pos, { tile: crackedEl, rubble: rubbleEl });
       }
 
       if (allPadsSet.has(pos)) {
@@ -385,24 +411,125 @@ export class BoardView {
     }
   }
 
-  updateCracked(intactCracked: number[], justBroken: number[] = []): void {
+  updateCracked(
+    intactCracked: number[],
+    justBroken: number[] = [],
+    impactDir: Direction | null = null,
+    maxSlideCells = 1
+  ): void {
     if (this.crackedEls.size === 0) return;
+    this.clearCrackedTimers();
     const intactSet = new Set(intactCracked);
     const brokenSet = new Set(justBroken);
-    for (const [pos, el] of this.crackedEls.entries()) {
+    const reduced = this.reducedMotion();
+
+    // Sync any bricks not currently breaking (handles Undo, Reset, and flushes prior timers)
+    for (const [pos, { tile, rubble }] of this.crackedEls.entries()) {
+      if (brokenSet.has(pos)) continue;
       const shattered = !intactSet.has(pos);
-      el.classList.toggle('is-shattered', shattered);
-      if (brokenSet.has(pos) && !this.reducedMotion()) {
-        el.animate(
+      tile.classList.remove('is-instant-break');
+      tile.classList.toggle('is-shattered', shattered);
+      rubble.classList.toggle('is-visible', shattered);
+    }
+
+    if (brokenSet.size === 0) {
+      this.fxLayer.innerHTML = '';
+      return;
+    }
+
+    const delayMs =
+      reduced || !impactDir
+        ? 0
+        : maxSlideCells > 1
+          ? Math.min(125, 35 + maxSlideCells * 22)
+          : 50;
+
+    for (const pos of brokenSet) {
+      const ref = this.crackedEls.get(pos);
+      if (!ref) continue;
+      const { tile, rubble } = ref;
+
+      if (reduced) {
+        tile.classList.add('is-instant-break', 'is-shattered');
+        rubble.classList.add('is-visible');
+        continue;
+      }
+
+      // Brief impact shudder right before breaking
+      if (impactDir && delayMs > 0) {
+        const [bx, by] = BUMP_OFFSET[impactDir];
+        tile.animate(
           [
-            { transform: 'scale(1)', opacity: 1 },
-            { transform: 'scale(1.1)', opacity: 0.9, offset: 0.3 },
-            { transform: 'scale(0.65)', opacity: 0 },
+            { transform: 'translate(0px, 0px)' },
+            { transform: `translate(${Math.round(bx * 0.45)}px, ${Math.round(by * 0.45)}px)` },
           ],
-          { duration: 200, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+          { duration: delayMs, easing: 'ease-in' }
         );
       }
+
+      const triggerBreak = (): void => {
+        tile.classList.add('is-instant-break', 'is-shattered');
+        rubble.classList.add('is-visible');
+        this.spawnBrickShards(pos, impactDir);
+      };
+
+      if (delayMs === 0) {
+        triggerBreak();
+      } else {
+        const tid = window.setTimeout(() => {
+          this.crackedTimers = this.crackedTimers.filter((x) => x !== tid);
+          triggerBreak();
+        }, delayMs);
+        this.crackedTimers.push(tid);
+      }
     }
+  }
+
+  private spawnBrickShards(pos: number, dir: Direction | null): void {
+    if (!this.level) return;
+    const size = this.level.size;
+    const burst = document.createElement('div');
+    burst.className = 'brick-burst';
+    burst.style.setProperty('--col', String(pos % size));
+    burst.style.setProperty('--row', String(Math.floor(pos / size)));
+
+    const biasX = dir === 'R' ? 11 : dir === 'L' ? -11 : 0;
+    const biasY = dir === 'D' ? 11 : dir === 'U' ? -11 : 0;
+
+    // Four flat brick chunks splitting from each quadrant outward along impact direction
+    const chunks: { cls: string; dx: number; dy: number; rot: number }[] = [
+      { cls: 'shard-tl', dx: -15 + biasX, dy: -13 + biasY, rot: -34 },
+      { cls: 'shard-tr', dx: 15 + biasX, dy: -12 + biasY, rot: 28 },
+      { cls: 'shard-bl', dx: -14 + biasX, dy: 14 + biasY, rot: -26 },
+      { cls: 'shard-br', dx: 15 + biasX, dy: 14 + biasY, rot: 36 },
+    ];
+
+    let finished = 0;
+    for (const ch of chunks) {
+      const shard = document.createElement('span');
+      shard.className = `brick-shard ${ch.cls}`;
+      burst.appendChild(shard);
+      const anim = shard.animate(
+        [
+          { transform: 'translate(0px, 0px) rotate(0deg) scale(1)', opacity: 1 },
+          {
+            transform: `translate(${Math.round(ch.dx * 0.65)}px, ${Math.round(ch.dy * 0.65)}px) rotate(${Math.round(ch.rot * 0.65)}deg) scale(0.92)`,
+            opacity: 0.95,
+            offset: 0.48,
+          },
+          {
+            transform: `translate(${ch.dx}px, ${ch.dy}px) rotate(${ch.rot}deg) scale(0.55)`,
+            opacity: 0,
+          },
+        ],
+        { duration: 310, easing: 'cubic-bezier(0.18, 0.88, 0.32, 1)', fill: 'forwards' }
+      );
+      anim.onfinish = () => {
+        if (++finished >= chunks.length) burst.remove();
+      };
+    }
+
+    this.fxLayer.appendChild(burst);
   }
 
   updatePads(intactPads: number[], justSunk: number[] = []): void {
