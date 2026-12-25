@@ -232,9 +232,20 @@ static inline uint32_t stepCrystal(
         if (!canStep[i]) continue;
         for (int j = i + 1; j < P; j++) {
           if (canStep[j] && target[i] == curPos[j] && target[j] == curPos[i]) {
-            canStep[i] = 0; canStep[j] = 0; changed = true;
+            if ((tickBounces[i] > 0) != (tickBounces[j] > 0)) {
+              if (tickBounces[i] > 0) canStep[i] = 0;
+              else canStep[j] = 0;
+            } else {
+              canStep[i] = 0; canStep[j] = 0;
+            }
+            changed = true;
           }
         }
+      }
+      if (changed) continue;
+      for (int i = 0; i < P; i++) {
+        if (!canStep[i] || tickBounces[i] == 0) continue;
+        if (statOcc[target[i]] || tCount[target[i]] > 1) { canStep[i] = 0; changed = true; }
       }
       if (changed) continue;
       for (int i = 0; i < P; i++) {

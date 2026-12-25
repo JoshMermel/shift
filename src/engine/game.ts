@@ -535,7 +535,8 @@ function stepCrystalCore(
   const { size, nCells, walls, mirrorType, hasAmber, goalColorAt } = board;
   const nPawns = outPos.length;
   const startDirIdx = DIR_IDX[dir];
-  const { entPos, entTarget, entCanDrift, entDir, entNextDir, entActive, statOcc, tCount, slid, locked } = scratch;
+  const { entPos, entTarget, entCanDrift, entDir, entNextDir, entActive, entFlag, statOcc, tCount, slid, locked } =
+    scratch;
 
   for (let i = 0; i < nPawns; i++) {
     entPos[i] = inPos[i];
@@ -560,6 +561,7 @@ function stepCrystalCore(
   for (let tick = 0; tick < maxTicks; tick++) {
     for (let i = 0; i < nPawns; i++) {
       entCanDrift[i] = 0;
+      entFlag[i] = 0; // 1 if deflected through >=1 mirror this tick
       entTarget[i] = entPos[i];
       entNextDir[i] = entDir[i];
       if (stepMirrors) stepMirrors[i].length = 0;
@@ -588,6 +590,7 @@ function stepCrystalCore(
             blocked = true;
             break;
           }
+          entFlag[i] = 1;
           if (stepMirrors) stepMirrors[i].push(np);
           r = nr;
           c = nc;
@@ -615,13 +618,29 @@ function stepCrystalCore(
         if (!entCanDrift[i]) continue;
         for (let j = i + 1; j < nPawns; j++) {
           if (entCanDrift[j] && entTarget[i] === entPos[j] && entTarget[j] === entPos[i]) {
-            entCanDrift[i] = 0;
-            entCanDrift[j] = 0;
+            if (entFlag[i] !== entFlag[j]) {
+              if (entFlag[i]) entCanDrift[i] = 0;
+              else entCanDrift[j] = 0;
+            } else {
+              entCanDrift[i] = 0;
+              entCanDrift[j] = 0;
+            }
             loopChanged = true;
           }
         }
       }
       if (loopChanged) continue;
+      // Pass 1: resolve mirror-deflected collisions first so a blocked mirror exit
+      // does not cancel a plain 1-cell step into the same cell.
+      for (let i = 0; i < nPawns; i++) {
+        if (!entCanDrift[i] || !entFlag[i]) continue;
+        if (statOcc[entTarget[i]] || tCount[entTarget[i]] > 1) {
+          entCanDrift[i] = 0;
+          loopChanged = true;
+        }
+      }
+      if (loopChanged) continue;
+      // Pass 2: resolve remaining straight-step collisions (e.g., symmetric T-bones).
       for (let i = 0; i < nPawns; i++) {
         if (!entCanDrift[i]) continue;
         if (statOcc[entTarget[i]] || tCount[entTarget[i]] > 1) {

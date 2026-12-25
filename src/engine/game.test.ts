@@ -1209,6 +1209,32 @@ describe('Composite human-difficulty scorer & Intro friendliness invariants', ()
     expect(outCrBlk.changed).toBe(false);
     expect(outCrBlk.nextPawns[0].pos).toBe(5);
 
+    // Regression (Crystal Intro 2): a 1-cell straight step beats a mirror deflection
+    // targeting the same square (the mirror dot treats the exit as blocked instead of cancelling both)
+    const crystalRace = {
+      id: 30,
+      size: 4,
+      opt: 3,
+      solution: 'ULU',
+      walls: [0, 8],
+      mirrors: [
+        [10, '/'],
+        [12, '/'],
+      ] as [number, '/' | '\\'][],
+      pawns: [
+        [0, 11], // Blue deflects L -> /10 -> 14
+        [1, 15], // Red steps L -> 14 directly
+      ] as [number, number][],
+      goals: [
+        [0, 2],
+        [1, 11],
+      ] as [number, number][],
+    };
+    const outCrRace = stepLevel(crystalRace, createInitialPawns(crystalRace), 'L', 'classic');
+    expect(outCrRace.changed).toBe(true);
+    expect(outCrRace.nextPawns[1].pos).toBe(14); // Red steps cleanly into 14!
+    expect(outCrRace.nextPawns[0].pos).toBe(11); // Blue's mirror exit is blocked -> stays at 11!
+
     // Every Crystal campaign level has zero mirror loops
     for (const book of crystalCampaign.books) {
       for (const lv of book.levels) {
