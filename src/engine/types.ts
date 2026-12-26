@@ -44,6 +44,14 @@ export interface LevelData {
   springs?: number[];
 }
 
+export interface BookChapter {
+  name: string;
+  /** 1-based inclusive start level ID */
+  start: number;
+  /** 1-based inclusive end level ID */
+  end: number;
+}
+
 export interface BookData {
   id: number;
   mode: GameMode;
@@ -55,6 +63,8 @@ export interface BookData {
   subtitle: string;
   size: number;
   colors: number;
+  /** Optional chapter groupings shown as labeled sections in the Browse grid */
+  chapters?: BookChapter[];
   levels: LevelData[];
 }
 

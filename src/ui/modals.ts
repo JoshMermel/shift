@@ -332,31 +332,59 @@ export function renderBrowseBody(
     titleEl.textContent = bookDisplayTitle(book);
   }
 
-  const tiles = book.levels
-    .map((lv) => {
-      const prog = getLevelProgress(progress, lv, book.mode);
-      const tier = prog?.tier ?? 'none';
-      const badge = tierBadgeText(tier);
-      const isCurrent = lv.id === currentLevelId ? ' is-current' : '';
-      const tierDesc =
-        tier === 'trophies'
-          ? 'Perfect'
-          : tier === 'stars3'
-            ? '3 stars'
-            : tier === 'stars2'
-              ? '2 stars'
-              : tier === 'stars1'
-                ? '1 star'
-                : 'Unsolved';
-      const tileLabel = `Level ${lv.id}, ${tierDesc}${prog ? `, best ${prog.bestMoves} moves` : ''}`;
-      return `
-        <button type="button" class="browse-tile tier-${tier}${isCurrent}" data-browse-pick="${lv.id}" aria-label="${tileLabel}" ${isCurrent ? 'aria-current="true"' : ''}>
-          <span class="browse-tile-num" aria-hidden="true">${lv.id}</span>
-          ${badge ? `<span class="browse-tile-badge" aria-hidden="true">${badge}</span>` : ''}
-        </button>
-      `;
-    })
-    .join('');
+  const renderTile = (lv: BookData['levels'][number]): string => {
+    const prog = getLevelProgress(progress, lv, book.mode);
+    const tier = prog?.tier ?? 'none';
+    const badge = tierBadgeText(tier);
+    const isCurrent = lv.id === currentLevelId ? ' is-current' : '';
+    const tierDesc =
+      tier === 'trophies'
+        ? 'Perfect'
+        : tier === 'stars3'
+          ? '3 stars'
+          : tier === 'stars2'
+            ? '2 stars'
+            : tier === 'stars1'
+              ? '1 star'
+              : 'Unsolved';
+    const tileLabel = `Level ${lv.id}, ${tierDesc}${prog ? `, best ${prog.bestMoves} moves` : ''}`;
+    return `
+      <button type="button" class="browse-tile tier-${tier}${isCurrent}" data-browse-pick="${lv.id}" aria-label="${tileLabel}" ${isCurrent ? 'aria-current="true"' : ''}>
+        <span class="browse-tile-num" aria-hidden="true">${lv.id}</span>
+        ${badge ? `<span class="browse-tile-badge" aria-hidden="true">${badge}</span>` : ''}
+      </button>
+    `;
+  };
+
+  let gridHtml = '';
+  if (book.chapters && book.chapters.length > 1) {
+    gridHtml = book.chapters
+      .map((ch) => {
+        const chLevels = book.levels.filter((lv) => lv.id >= ch.start && lv.id <= ch.end);
+        let chSolved = 0;
+        let chTrophies = 0;
+        for (const lv of chLevels) {
+          const prog = getLevelProgress(progress, lv, book.mode);
+          if (prog) {
+            chSolved++;
+            if (prog.tier === 'trophies') chTrophies++;
+          }
+        }
+        const trophyStr = chTrophies > 0 ? ` · 🏆 ${chTrophies}` : '';
+        return `
+          <div class="browse-chapter">
+            <div class="browse-chapter-head">
+              <span class="browse-chapter-name">${escapeHtml(ch.name)}</span>
+              <span class="browse-chapter-meta">${chSolved}/${chLevels.length}${trophyStr}</span>
+            </div>
+            <div class="browse-grid">${chLevels.map(renderTile).join('')}</div>
+          </div>
+        `;
+      })
+      .join('');
+  } else {
+    gridHtml = `<div class="browse-grid">${book.levels.map(renderTile).join('')}</div>`;
+  }
 
   const noteHtml = note ? `<div class="browse-note">${escapeHtml(note)}</div>` : '';
 
@@ -375,7 +403,7 @@ export function renderBrowseBody(
       <button type="button" class="text-btn browse-jump-btn" data-browse-jump>→ First unsolved</button>
     </div>
     ${noteHtml}
-    <div class="browse-grid">${tiles}</div>
+    ${gridHtml}
   `;
 
   body.querySelector('[data-browse-jump]')?.addEventListener('click', opts.onJumpFirstUnsolved);

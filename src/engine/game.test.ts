@@ -57,8 +57,8 @@ const allBooks: BookData[] = [
   ...meadowCampaign.books,
 ];
 
-describe('SHIFT 37-book streamlined campaign integrity (3,700 levels)', () => {
-  it('contains 37 unique-ID 100-level books across 3 movement modes and 13 biomes (3,700 total)', () => {
+describe('SHIFT 37-book streamlined campaign integrity (4,675 levels)', () => {
+  it('contains 37 unique-ID packs across 3 movement modes with full pure Caves/Ice/Lunar chapters (4,675 total)', () => {
     expect(cavesCampaign.books).toHaveLength(3);
     expect(iceCampaign.books).toHaveLength(5);
     expect(forestCampaign.books).toHaveLength(2);
@@ -74,18 +74,38 @@ describe('SHIFT 37-book streamlined campaign integrity (3,700 levels)', () => {
     expect(meadowCampaign.books).toHaveLength(2);
     expect(allBooks).toHaveLength(37);
 
+    const expectedCounts: Record<number, number> = {
+      1: 325,
+      2: 200,
+      3: 200,
+      101: 225,
+      103: 200,
+      104: 200,
+      1001: 225,
+      1003: 200,
+    };
+
     const seenIds = new Set<number>();
     let total = 0;
     for (const book of allBooks) {
       expect(seenIds.has(book.id)).toBe(false);
       seenIds.add(book.id);
-      expect(book.levels).toHaveLength(100);
+      expect(book.levels).toHaveLength(expectedCounts[book.id] ?? 100);
       expect(book.size, `book ${book.id} size`).toBe(book.levels[0].size);
       const inferredColors = new Set(book.levels[0].goals.map((g) => g[0])).size;
       expect(book.colors, `book ${book.id} colors`).toBe(inferredColors);
+      if (book.chapters) {
+        let cursor = 1;
+        for (const ch of book.chapters) {
+          expect(ch.start, `book ${book.id} chapter ${ch.name} start`).toBe(cursor);
+          expect(ch.end, `book ${book.id} chapter ${ch.name} end`).toBeGreaterThanOrEqual(ch.start);
+          cursor = ch.end + 1;
+        }
+        expect(cursor - 1, `book ${book.id} chapter coverage`).toBe(book.levels.length);
+      }
       total += book.levels.length;
     }
-    expect(total).toBe(3700);
+    expect(total).toBe(4675);
   });
 
   it('live optimal hint solver matches stored `opt` across all 37 books', () => {

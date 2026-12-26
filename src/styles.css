@@ -1937,6 +1937,39 @@ h1 {
   font-weight: 600;
 }
 
+.browse-chapter {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.browse-chapter + .browse-chapter {
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.browse-chapter-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.browse-chapter-name {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text);
+}
+
+.browse-chapter-meta {
+  font-size: 0.76rem;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
 .browse-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
