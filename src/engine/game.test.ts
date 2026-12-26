@@ -57,32 +57,27 @@ const allBooks: BookData[] = [
   ...meadowCampaign.books,
 ];
 
-describe('SHIFT 37-book streamlined campaign integrity (5,925 levels)', () => {
-  it('contains 37 unique-ID packs across 3 movement modes with uniform 225-level Classic biomes and full pure chapters (5,925 total)', () => {
-    expect(cavesCampaign.books).toHaveLength(3);
-    expect(iceCampaign.books).toHaveLength(5);
+describe('SHIFT 49-book campaign integrity (5,925 levels)', () => {
+  it('contains 49 unique-ID packs across 3 movement modes (split Classic/Ice/Lunar + 225-level Classic biomes, 5,925 total)', () => {
+    expect(cavesCampaign.books).toHaveLength(8);
+    expect(iceCampaign.books).toHaveLength(9);
     expect(forestCampaign.books).toHaveLength(2);
     expect(templeCampaign.books).toHaveLength(2);
     expect(desertCampaign.books).toHaveLength(2);
     expect(swampCampaign.books).toHaveLength(2);
     expect(tidePoolCampaign.books).toHaveLength(1);
     expect(minesCampaign.books).toHaveLength(2);
-    expect(lunarCampaign.books).toHaveLength(3);
+    expect(lunarCampaign.books).toHaveLength(6);
     expect(hiveCampaign.books).toHaveLength(4);
     expect(amberCampaign.books).toHaveLength(5);
     expect(crystalCampaign.books).toHaveLength(4);
     expect(meadowCampaign.books).toHaveLength(2);
-    expect(allBooks).toHaveLength(37);
+    expect(allBooks).toHaveLength(49);
 
     const expectedCounts: Record<number, number> = {
-      1: 325,
-      2: 200,
-      3: 200,
-      101: 225,
-      103: 200,
-      104: 200,
-      1001: 225,
-      1003: 200,
+      901: 25,
+      902: 25,
+      909: 25,
       201: 225,
       401: 225,
       301: 225,
@@ -118,7 +113,7 @@ describe('SHIFT 37-book streamlined campaign integrity (5,925 levels)', () => {
     expect(total).toBe(5925);
   });
 
-  it('live optimal hint solver matches stored `opt` across all 37 books', () => {
+  it('live optimal hint solver matches stored `opt` across all 49 books', () => {
     for (const book of allBooks) {
       for (const lv of book.levels) {
         let pawns = createInitialPawns(lv);
@@ -143,7 +138,7 @@ describe('SHIFT 37-book streamlined campaign integrity (5,925 levels)', () => {
     }
   }, 60000);
 
-  it('every single level across all 37 books solves in exact `opt` moves', () => {
+  it('every single level across all 49 books solves in exact `opt` moves', () => {
     for (const book of allBooks) {
       for (const lv of book.levels) {
         let pawns = createInitialPawns(lv);
@@ -182,7 +177,7 @@ describe('SHIFT 37-book streamlined campaign integrity (5,925 levels)', () => {
     }
   });
 
-  it('live optimal hint solver solves off-path states across all 37 books (including Lunar, Hive & all hybrids)', () => {
+  it('live optimal hint solver solves off-path states across all 49 books (including Lunar, Hive & all hybrids)', () => {
     for (const book of allBooks) {
       const lv = book.levels[20];
       let pawns = createInitialPawns(lv);
@@ -1152,8 +1147,8 @@ describe('Composite human-difficulty scorer & Intro friendliness invariants', ()
     expect(compareDifficulty(dFriendly, dOpaque)).toBeLessThan(0);
   });
 
-  it('all 13 gentle opening sets (levels 1–25 of Starter & Classic Biome books) have zero Turn-1 soft-locks, gentle cliffs, and monotonic composite ranking', () => {
-    const onboardingIds = [1, 101, 1001, 201, 401, 301, 601, 701, 801, 1101, 1202, 1302, 1402];
+  it('all 13 gentle opening sets (Intro books 901/902/909 & levels 1–25 of Classic Biome books) have zero Turn-1 soft-locks, gentle cliffs, and monotonic composite ranking', () => {
+    const onboardingIds = [901, 902, 909, 201, 401, 301, 601, 701, 801, 1101, 1202, 1302, 1402];
     const onboarding = onboardingIds.map((id) => allBooks.find((b) => b.id === id)!);
     expect(onboarding).toHaveLength(13);
     for (const book of onboarding) {

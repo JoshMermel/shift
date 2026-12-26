@@ -2,8 +2,10 @@ import {
   allBooks,
   bookDisplayTitle,
   booksForMode,
+  categoryForBook,
   gimmickBiomesOf,
   modeToDefaultBiome,
+  type PickerCategory,
 } from '../data/biomes';
 import { maxTotalPawnsForParams, normalizeCustomParams } from '../engine/generator';
 import { tierBadgeText } from '../engine/scoring';
@@ -113,9 +115,9 @@ export function renderSettingsModalShell(settings: SettingsState, open: boolean)
 export function renderBookPickerModalShell(open: boolean): string {
   return `
     <div class="modal-backdrop ${open ? 'visible' : ''}" data-book-modal aria-hidden="${!open}" ${open ? '' : 'inert'}>
-      <div class="modal-card modal-card-wide" role="dialog" aria-modal="true" aria-label="Choose a pack">
+      <div class="modal-card modal-card-wide" role="dialog" aria-modal="true" aria-label="Choose a book">
         <div class="modal-header">
-          <h3 data-book-picker-title>Choose a pack</h3>
+          <h3 data-book-picker-title>Choose a book</h3>
           <button type="button" class="text-btn" data-close-modal>Done</button>
         </div>
         <div class="modal-scroll" data-book-picker-body></div>
@@ -124,180 +126,382 @@ export function renderBookPickerModalShell(open: boolean): string {
   `;
 }
 
-const PICKER_MODES: readonly { id: GameMode; label: string; sub: string; desc: string; swatch: string }[] = [
-  { id: 'classic', label: 'Classic', sub: '1 step', desc: 'Shift 1 step', swatch: 'caves' },
-  { id: 'ice', label: 'Ice', sub: 'Slide', desc: 'Slide until blocked', swatch: 'ice' },
-  { id: 'lunar', label: 'Lunar', sub: 'Leap 2', desc: 'Leap 2 spaces', swatch: 'lunar' },
-];
+type EmblemId =
+  | 'caves'
+  | 'ice'
+  | 'lunar'
+  | 'forest'
+  | 'desert'
+  | 'temple'
+  | 'swamp'
+  | 'tidepool'
+  | 'mines'
+  | 'hive'
+  | 'amber'
+  | 'crystal'
+  | 'meadow'
+  | 'classicBiomes'
+  | 'iceBiomes'
+  | 'lunarBiomes'
+  | 'custom';
+
+const EMBLEM_TINT: Record<EmblemId, { bg: string; fg: string; accent: string }> = {
+  caves: { bg: '#2c2c32', fg: '#e4e4e7', accent: '#38bdf8' },
+  ice: { bg: '#0c2a3a', fg: '#38bdf8', accent: '#bae6fd' },
+  lunar: { bg: '#1e2444', fg: '#8b9cf4', accent: '#c7d2fe' },
+  forest: { bg: '#122b1a', fg: '#22c55e', accent: '#86efac' },
+  desert: { bg: '#33280d', fg: '#eab308', accent: '#fde047' },
+  temple: { bg: '#352014', fg: '#d98a57', accent: '#f0b68a' },
+  swamp: { bg: '#152b22', fg: '#68b058', accent: '#38bdf8' },
+  tidepool: { bg: '#0d2d2c', fg: '#14b8a6', accent: '#5eead4' },
+  mines: { bg: '#2d2416', fg: '#cfa563', accent: '#e7c994' },
+  hive: { bg: '#33250b', fg: '#e5ac2e', accent: '#fde68a' },
+  amber: { bg: '#381e09', fg: '#e8831f', accent: '#fdba74' },
+  crystal: { bg: '#221a3c', fg: '#a78bfa', accent: '#ddd6fe' },
+  meadow: { bg: '#1c2c0d', fg: '#84cc16', accent: '#bef264' },
+  classicBiomes: { bg: '#23242a', fg: '#22c55e', accent: '#a78bfa' },
+  iceBiomes: { bg: '#0c2a3a', fg: '#38bdf8', accent: '#bae6fd' },
+  lunarBiomes: { bg: '#1e2444', fg: '#8b9cf4', accent: '#c7d2fe' },
+  custom: { bg: '#232328', fg: '#a1a1aa', accent: '#e4e4e7' },
+};
+
+function emblemSvg(id: EmblemId): string {
+  const t = EMBLEM_TINT[id];
+  switch (id) {
+    case 'caves':
+      return `<svg viewBox="0 0 28 28" class="bp-emblem-svg" aria-hidden="true">
+        <rect x="4" y="4" width="8.5" height="8.5" rx="2" fill="none" stroke="${t.accent}" stroke-width="2"/>
+        <circle cx="19.5" cy="8.25" r="4.2" fill="${t.accent}"/>
+        <circle cx="8.25" cy="19.5" r="4.2" fill="#f43f5e"/>
+        <rect x="15.5" y="15.5" width="8.5" height="8.5" rx="2" fill="none" stroke="#f43f5e" stroke-width="2"/>
+      </svg>`;
+    case 'ice':
+      return `<svg viewBox="0 0 28 28" class="bp-emblem-svg" aria-hidden="true">
+        <line x1="4" y1="14" x2="14.5" y2="14" stroke="${t.accent}" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="2.5 3"/>
+        <circle cx="16.5" cy="14" r="4.5" fill="${t.fg}"/>
+        <rect x="22.5" y="5" width="3" height="18" rx="1.2" fill="${t.accent}"/>
+      </svg>`;
+    case 'lunar':
+      return `<svg viewBox="0 0 28 28" class="bp-emblem-svg" aria-hidden="true">
+        <circle cx="6.5" cy="19" r="3" fill="${t.fg}" opacity="0.45"/>
+        <path d="M7.5 16 Q14 5 20.5 15" fill="none" stroke="${t.accent}" stroke-width="2.2" stroke-linecap="round"/>
+        <circle cx="21.5" cy="18.5" r="4" fill="${t.fg}"/>
+      </svg>`;
+    case 'classicBiomes':
+      return `<svg viewBox="0 0 28 28" class="bp-emblem-svg" aria-hidden="true">
+        <circle cx="8" cy="8" r="3.6" fill="#22c55e"/>
+        <rect x="16" y="4.5" width="7.5" height="7.5" rx="1.5" fill="#d98a57"/>
+        <line x1="5" y1="23" x2="12" y2="16" stroke="#a78bfa" stroke-width="2.8" stroke-linecap="round"/>
+        <path d="M16 17 L23 19.5 L16 22" fill="none" stroke="#84cc16" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`;
+    case 'iceBiomes':
+      return `<svg viewBox="0 0 28 28" class="bp-emblem-svg" aria-hidden="true">
+        <rect x="3.5" y="4" width="2.8" height="20" rx="1.2" fill="${t.accent}" opacity="0.85"/>
+        <circle cx="12.5" cy="8.5" r="3.5" fill="#22c55e"/>
+        <rect x="17.5" y="5" width="6.5" height="6.5" rx="1.5" fill="#e8831f"/>
+        <line x1="9.5" y1="23" x2="16.5" y2="16" stroke="#a78bfa" stroke-width="2.6" stroke-linecap="round"/>
+        <circle cx="21" cy="19.5" r="3.2" fill="none" stroke="#eab308" stroke-width="2.2"/>
+      </svg>`;
+    case 'lunarBiomes':
+      return `<svg viewBox="0 0 28 28" class="bp-emblem-svg" aria-hidden="true">
+        <path d="M5 13 Q14 2.5 23 13" fill="none" stroke="${t.accent}" stroke-width="2.2" stroke-linecap="round"/>
+        <circle cx="7" cy="19.5" r="3.1" fill="none" stroke="#e5ac2e" stroke-width="2.1"/>
+        <rect x="11.5" y="16.5" width="6" height="6" rx="1.4" fill="#e8831f"/>
+        <line x1="19.5" y1="22.5" x2="24.5" y2="17.5" stroke="#a78bfa" stroke-width="2.6" stroke-linecap="round"/>
+      </svg>`;
+    case 'forest':
+      return `<svg viewBox="0 0 28 28" class="bp-emblem-svg" aria-hidden="true">
+        <line x1="8" y1="14" x2="20" y2="14" stroke="${t.fg}" stroke-width="4" stroke-linecap="round"/>
+        <circle cx="7.5" cy="14" r="4.2" fill="#38bdf8"/>
+        <circle cx="20.5" cy="14" r="4.2" fill="#f43f5e"/>
+      </svg>`;
+    case 'desert':
+      return `<svg viewBox="0 0 28 28" class="bp-emblem-svg" aria-hidden="true">
+        <circle cx="9.5" cy="14" r="4.5" fill="none" stroke="${t.fg}" stroke-width="2.6"/>
+        <circle cx="19.5" cy="14" r="4.5" fill="#38bdf8"/>
+      </svg>`;
+    case 'temple':
+      return `<svg viewBox="0 0 28 28" class="bp-emblem-svg" aria-hidden="true">
+        <rect x="3" y="4" width="22" height="20" rx="2.5" fill="${t.fg}" opacity="0.25" stroke="${t.fg}" stroke-width="1.8"/>
+        <path d="M3 11 H25 M3 17.5 H25 M14 4 V11 M9.5 11 V17.5 M18.5 11 V17.5 M14 17.5 V24" fill="none" stroke="${t.fg}" stroke-width="1.5"/>
+        <path d="M16 11 L12.5 14.5 L15 17.5" fill="none" stroke="${t.accent}" stroke-width="1.8" stroke-linecap="round"/>
+      </svg>`;
+    case 'swamp':
+      return `<svg viewBox="0 0 28 28" class="bp-emblem-svg" aria-hidden="true">
+        <path d="M14 14 L24 9 A11 11 0 1 0 24 19 Z" fill="${t.fg}" stroke="${t.bg}" stroke-width="1.2" stroke-linejoin="round"/>
+        <path d="M14 14 L6.5 10.5 M14 14 L7 18 M14 14 L13.5 5" stroke="${t.bg}" stroke-width="1.3" stroke-linecap="round" opacity="0.5"/>
+      </svg>`;
+    case 'tidepool':
+      return `<svg viewBox="0 0 28 28" class="bp-emblem-svg" aria-hidden="true">
+        <path d="M6 8 L13 14 L6 20 M14 8 L21 14 L14 20" fill="none" stroke="${t.fg}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`;
+    case 'mines':
+      return `<svg viewBox="0 0 28 28" class="bp-emblem-svg" aria-hidden="true">
+        <rect x="4.5" y="4.5" width="19" height="19" rx="3" fill="${t.fg}" opacity="0.28" stroke="${t.fg}" stroke-width="2.2"/>
+        <path d="M7.5 7.5 L20.5 20.5 M20.5 7.5 L7.5 20.5" stroke="${t.fg}" stroke-width="2" stroke-linecap="round"/>
+      </svg>`;
+    case 'hive':
+      return `<svg viewBox="0 0 28 28" class="bp-emblem-svg" aria-hidden="true">
+        <circle cx="7" cy="7" r="2.6" fill="none" stroke="${t.fg}" stroke-width="1.8"/>
+        <circle cx="14" cy="7" r="2.6" fill="none" stroke="${t.fg}" stroke-width="1.8"/>
+        <circle cx="21" cy="7" r="2.6" fill="#38bdf8"/>
+        <circle cx="7" cy="14" r="2.6" fill="none" stroke="${t.fg}" stroke-width="1.8"/>
+        <rect x="11.5" y="11.5" width="5" height="5" rx="1" fill="none" stroke="${t.accent}" stroke-width="1.2" stroke-dasharray="1.5 1.5"/>
+        <circle cx="21" cy="14" r="2.6" fill="none" stroke="${t.fg}" stroke-width="1.8"/>
+        <circle cx="7" cy="21" r="2.6" fill="#f43f5e"/>
+        <circle cx="14" cy="21" r="2.6" fill="none" stroke="${t.fg}" stroke-width="1.8"/>
+        <circle cx="21" cy="21" r="2.6" fill="none" stroke="${t.fg}" stroke-width="1.8"/>
+      </svg>`;
+    case 'amber':
+      return `<svg viewBox="0 0 28 28" class="bp-emblem-svg" aria-hidden="true">
+        <rect x="4" y="4" width="20" height="20" rx="4" fill="${t.fg}"/>
+        <circle cx="14" cy="14" r="5" fill="${t.bg}"/>
+        <circle cx="14" cy="14" r="2.4" fill="${t.accent}"/>
+      </svg>`;
+    case 'crystal':
+      return `<svg viewBox="0 0 28 28" class="bp-emblem-svg" aria-hidden="true">
+        <line x1="6" y1="22" x2="22" y2="6" stroke="${t.fg}" stroke-width="3.6" stroke-linecap="round"/>
+        <circle cx="7.5" cy="9.5" r="2.4" fill="${t.accent}"/>
+        <circle cx="20.5" cy="18.5" r="2.4" fill="${t.accent}" opacity="0.5"/>
+      </svg>`;
+    case 'meadow':
+      return `<svg viewBox="0 0 28 28" class="bp-emblem-svg" aria-hidden="true">
+        <line x1="6" y1="7" x2="22" y2="7" stroke="${t.fg}" stroke-width="2.6" stroke-linecap="round"/>
+        <path d="M8 10.5 L20 14 L8 17.5 L20 20.5" fill="none" stroke="${t.accent}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        <line x1="7" y1="22.5" x2="21" y2="22.5" stroke="${t.fg}" stroke-width="2.4" stroke-linecap="round"/>
+      </svg>`;
+    case 'custom':
+      return `<svg viewBox="0 0 28 28" class="bp-emblem-svg" aria-hidden="true">
+        <line x1="5" y1="9" x2="23" y2="9" stroke="${t.fg}" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="11" cy="9" r="2.6" fill="${t.accent}"/>
+        <line x1="5" y1="19" x2="23" y2="19" stroke="${t.fg}" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="18" cy="19" r="2.6" fill="${t.accent}"/>
+      </svg>`;
+  }
+}
+
+function renderEmblem(id: EmblemId, large = false): string {
+  const t = EMBLEM_TINT[id];
+  return `<span class="bp-emblem${large ? ' bp-emblem-lg' : ''}" style="background:${t.bg}" aria-hidden="true">${emblemSvg(id)}</span>`;
+}
+
+function renderDualEmblem(ids: EmblemId[]): string {
+  return `<span class="bp-emblem-dual" aria-hidden="true">${ids.map((id) => renderEmblem(id, false)).join('')}</span>`;
+}
+
+function sumCategoryStats(books: BookData[], progress: ProgressMap): { cleared: number; total: number; trophies: number } {
+  let cleared = 0;
+  let total = 0;
+  let trophies = 0;
+  for (const b of books) {
+    const st = computeBookStats(b, progress);
+    cleared += st.cleared;
+    total += b.levels.length;
+    trophies += st.trophies;
+  }
+  return { cleared, total, trophies };
+}
 
 export function renderBookPickerBody(
   body: HTMLElement,
   titleEl: HTMLElement | null,
   opts: {
-    pickerMode: GameMode;
+    pickerCategory: PickerCategory | null;
     currentBookId: number | null;
     isCustomActive: boolean;
     progress: ProgressMap;
-    onPickMode: (mode: GameMode) => void;
+    onNavigateCategory: (cat: PickerCategory | null) => void;
+    onRandom: (books: BookData[]) => void;
     onPickCustom: () => void;
     onChooseBook: (bookId: number) => void;
   }
 ): void {
-  if (titleEl) {
-    titleEl.textContent = 'Choose a pack';
+  const classic = booksForMode('classic');
+  const ice = booksForMode('ice');
+  const lunar = booksForMode('lunar');
+
+  const categoryBooks: Record<PickerCategory, BookData[]> = {
+    classic: classic.pure,
+    'classic-biomes': [...classic.biomes, ...classic.hybrids],
+    ice: ice.pure,
+    'ice-biomes': [...ice.biomes, ...ice.hybrids],
+    lunar: lunar.pure,
+    'lunar-biomes': [...lunar.biomes, ...lunar.hybrids],
+  };
+
+  if (opts.pickerCategory === null) {
+    if (titleEl) titleEl.textContent = 'Choose a book';
+    const overall = sumCategoryStats(allBooks, opts.progress);
+    const activeBook = opts.currentBookId !== null ? allBooks.find((b) => b.id === opts.currentBookId) : undefined;
+    const activeCat = activeBook ? categoryForBook(activeBook) : null;
+
+    const cards: {
+      cat: PickerCategory;
+      icon: EmblemId;
+      name: string;
+      blurb: string;
+    }[] = [
+      { cat: 'classic', icon: 'caves', name: 'Classic', blurb: 'Shift 1 step together' },
+      { cat: 'classic-biomes', icon: 'classicBiomes', name: 'Classic Biomes', blurb: `${classic.biomes.length} biomes + ${classic.hybrids.length} hybrids` },
+      { cat: 'ice', icon: 'ice', name: 'Ice', blurb: 'Slide until blocked' },
+      { cat: 'ice-biomes', icon: 'iceBiomes', name: 'Ice Biomes', blurb: `${ice.biomes.length} biomes + Glacial Prism` },
+      { cat: 'lunar', icon: 'lunar', name: 'Lunar', blurb: 'Leap 2 spaces until clipped' },
+      { cat: 'lunar-biomes', icon: 'lunarBiomes', name: 'Lunar Biomes', blurb: '2-space board twists' },
+    ];
+
+    const cardsHtml = cards
+      .map((c) => {
+        const list = categoryBooks[c.cat];
+        const st = sumCategoryStats(list, opts.progress);
+        const isCurrent = activeCat === c.cat;
+        const doneClass = st.cleared >= st.total && st.total > 0 ? ' is-done' : '';
+        const progressText =
+          st.cleared > 0
+            ? `${list.length} books · ${st.cleared}/${st.total.toLocaleString()}`
+            : `${list.length} books · ${st.total.toLocaleString()}`;
+        return `
+          <button type="button" class="bp-gallery-card ${isCurrent ? 'is-current' : ''}" data-pick-category="${c.cat}" ${isCurrent ? 'aria-current="true"' : ''}>
+            ${renderEmblem(c.icon, true)}
+            <div class="bp-gallery-name">${escapeHtml(c.name)}</div>
+            <div class="bp-gallery-blurb">${escapeHtml(c.blurb)}</div>
+            <div class="bp-gallery-meta${doneClass}">${progressText}</div>
+          </button>
+        `;
+      })
+      .join('');
+
+    body.innerHTML = `
+      <div class="bp-topbar">
+        <div class="bp-summary">
+          <span><strong>${overall.cleared.toLocaleString()}</strong> / ${overall.total.toLocaleString()} solved</span>
+          <span>·</span>
+          <span>🏆 <strong>${overall.trophies.toLocaleString()}</strong></span>
+        </div>
+        <button type="button" class="bp-random-btn" data-pick-random title="Jump to a random unsolved puzzle">🎲 Random</button>
+      </div>
+
+      <div class="bp-gallery">
+        ${cardsHtml}
+        <button type="button" class="bp-gallery-card bp-gallery-card-wide ${opts.isCustomActive ? 'is-current' : ''}" data-pick-custom ${opts.isCustomActive ? 'aria-current="true"' : ''}>
+          ${renderEmblem('custom', true)}
+          <div class="bp-gallery-wide-main">
+            <div class="bp-gallery-name">Custom Generator</div>
+            <div class="bp-gallery-blurb">Mix movement, gimmicks, board size, and length on demand</div>
+          </div>
+          <span class="bp-gallery-meta">∞ puzzles</span>
+        </button>
+      </div>
+    `;
+
+    body.querySelectorAll<HTMLButtonElement>('[data-pick-category]').forEach((btn) => {
+      btn.addEventListener('click', () => opts.onNavigateCategory(btn.dataset.pickCategory as PickerCategory));
+    });
+    body.querySelector('[data-pick-custom]')?.addEventListener('click', opts.onPickCustom);
+    body.querySelector('[data-pick-random]')?.addEventListener('click', () => opts.onRandom(allBooks));
+    return;
   }
 
-  let clearedAll = 0;
-  let trophiesAll = 0;
-  for (const b of allBooks) {
-    const st = computeBookStats(b, opts.progress);
-    clearedAll += st.cleared;
-    trophiesAll += st.trophies;
-  }
+  // Drill-down view: calm vertical book list (Loops style)
+  const cat = opts.pickerCategory;
+  const catMeta: Record<
+    PickerCategory,
+    { title: string; blurb: string; groups: { heading?: string; books: BookData[] }[] }
+  > = {
+    classic: {
+      title: 'Classic',
+      blurb: 'Pure SHIFT — every dot shifts 1 space together in the swipe direction.',
+      groups: [{ books: classic.pure }],
+    },
+    'classic-biomes': {
+      title: 'Classic Biomes',
+      blurb: 'Classic 1-step movement with board twists. Every single-biome pack starts with 25 gentle Intro puzzles.',
+      groups: [
+        { heading: `Single Biomes (${classic.biomes.length})`, books: classic.biomes },
+        { heading: `Classic Hybrids (${classic.hybrids.length})`, books: classic.hybrids },
+      ],
+    },
+    ice: {
+      title: 'Ice',
+      blurb: 'Pure sliding SHIFT — dots glide until stopped by a wall, edge, or another dot.',
+      groups: [{ books: ice.pure }],
+    },
+    'ice-biomes': {
+      title: 'Ice Biomes',
+      blurb: 'Sliding ice physics paired with board mechanics.',
+      groups: [
+        { heading: `Ice Biomes (${ice.biomes.length})`, books: ice.biomes },
+        ...(ice.hybrids.length > 0 ? [{ heading: `Ice Hybrid (${ice.hybrids.length})`, books: ice.hybrids }] : []),
+      ],
+    },
+    lunar: {
+      title: 'Lunar',
+      blurb: 'Low-gravity SHIFT — dots leap 2 spaces at a time unless clipped short by an obstacle.',
+      groups: [{ books: lunar.pure }],
+    },
+    'lunar-biomes': {
+      title: 'Lunar Biomes',
+      blurb: '2-space lunar leaps paired with board mechanics.',
+      groups: [{ books: lunar.biomes }],
+    },
+  };
 
-  const activeMode = PICKER_MODES.find((m) => m.id === opts.pickerMode) ?? PICKER_MODES[0];
-  const { pure, biomes, hybrids } = booksForMode(opts.pickerMode);
-  const baseSwatch = modeToDefaultBiome(opts.pickerMode);
+  const info = catMeta[cat];
+  if (titleEl) titleEl.textContent = info.title;
 
-  const tabsHtml = PICKER_MODES.map((m) => {
-    const isSel = m.id === opts.pickerMode;
+  const renderRow = (book: BookData): string => {
+    const st = computeBookStats(book, opts.progress);
+    const isCurrent = book.id === opts.currentBookId;
+    const gBiomes = gimmickBiomesOf(book);
+    const emblemHtml =
+      gBiomes.length >= 2
+        ? renderDualEmblem(gBiomes.slice(0, 2) as EmblemId[])
+        : renderEmblem((gBiomes[0] ?? modeToDefaultBiome(book.mode)) as EmblemId, false);
+    const doneClass = st.cleared >= book.levels.length ? ' is-done' : '';
+    const countText =
+      st.cleared > 0 ? `${st.cleared} / ${book.levels.length}` : `${book.levels.length}`;
+    const trophyHtml = st.trophies > 0 ? `<span class="bp-row-trophy">🏆 ${st.trophies}</span>` : '';
     return `
-      <button type="button" role="tab" class="bp-mode-tab ${isSel ? 'is-active' : ''}" data-pick-mode="${m.id}" aria-selected="${isSel}">
-        <span class="bp-mode-tab-head">
-          <span class="bp-swatch bp-swatch-sm bp-swatch-${m.swatch}" aria-hidden="true"></span>
-          <span>${m.label}</span>
-        </span>
-        <span class="bp-mode-tab-sub">${m.sub}</span>
+      <button type="button" class="bp-book-row ${isCurrent ? 'is-current' : ''}" data-choose-book="${book.id}" ${isCurrent ? 'aria-current="true"' : ''}>
+        ${emblemHtml}
+        <div class="bp-book-row-main">
+          <div class="bp-book-row-name">${escapeHtml(book.name)}</div>
+          ${book.subtitle ? `<div class="bp-book-row-sub">${escapeHtml(book.subtitle)}</div>` : ''}
+        </div>
+        <div class="bp-book-row-meta${doneClass}">
+          <span>${countText}</span>
+          ${trophyHtml}
+        </div>
       </button>
     `;
-  }).join('');
+  };
 
-  const tiersHtml = pure
-    .map((book) => {
-      const st = computeBookStats(book, opts.progress);
-      const isCurrent = book.id === opts.currentBookId;
-      const doneClass = st.cleared >= book.levels.length ? ' is-done' : '';
-      const trophyHtml = st.trophies > 0 ? `<span class="bp-tier-trophy">🏆 ${st.trophies}</span>` : '';
-      return `
-        <button type="button" class="bp-tier-card ${isCurrent ? 'is-current' : ''}" data-choose-book="${book.id}" ${isCurrent ? 'aria-current="true"' : ''}>
-          <div class="bp-card-head">
-            <span class="bp-swatch bp-swatch-sm bp-swatch-${baseSwatch}" aria-hidden="true"></span>
-            <span class="bp-tier-name">${escapeHtml(book.name)}</span>
-          </div>
-          ${book.subtitle ? `<div class="bp-tier-sub">${escapeHtml(book.subtitle)}</div>` : ''}
-          <div class="bp-card-meta${doneClass}"><span>${st.cleared}/${book.levels.length}</span>${trophyHtml}</div>
-        </button>
-      `;
-    })
+  const groupsHtml = info.groups
+    .map(
+      (g) => `
+      <div class="bp-group">
+        ${g.heading ? `<div class="bp-group-label">${escapeHtml(g.heading)}</div>` : ''}
+        <div class="bp-book-list">
+          ${g.books.map(renderRow).join('')}
+        </div>
+      </div>
+    `
+    )
     .join('');
 
-  const renderGimmickCard = (book: BookData) => {
-    const st = computeBookStats(book, opts.progress);
-    const isCurrent = book.id === opts.currentBookId;
-    const gBiomes = gimmickBiomesOf(book);
-    const swatchId = gBiomes[0] ?? baseSwatch;
-    const doneClass = st.cleared >= book.levels.length ? ' is-done' : '';
-    const countText = `${st.cleared}/${book.levels.length}${st.trophies > 0 ? ` · 🏆 ${st.trophies}` : ''}`;
-    return `
-      <button type="button" class="bp-card ${isCurrent ? 'is-current' : ''}" data-choose-book="${book.id}" ${isCurrent ? 'aria-current="true"' : ''}>
-        <div class="bp-card-top">
-          <div class="bp-card-head">
-            <span class="bp-swatch bp-swatch-${swatchId}" aria-hidden="true"></span>
-            <span class="bp-card-name">${escapeHtml(book.name)}</span>
-          </div>
-          <span class="bp-card-count${doneClass}">${countText}</span>
-        </div>
-        ${book.subtitle ? `<div class="bp-card-blurb">${escapeHtml(book.subtitle)}</div>` : ''}
-      </button>
-    `;
-  };
-
-  const renderHybridCard = (book: BookData) => {
-    const st = computeBookStats(book, opts.progress);
-    const isCurrent = book.id === opts.currentBookId;
-    const gBiomes = gimmickBiomesOf(book);
-    const doneClass = st.cleared >= book.levels.length ? ' is-done' : '';
-    const countText = `${st.cleared}/${book.levels.length}${st.trophies > 0 ? ` · 🏆 ${st.trophies}` : ''}`;
-    const swatches = gBiomes
-      .map((id) => `<span class="bp-swatch bp-swatch-sm bp-swatch-${id}" aria-hidden="true"></span>`)
-      .join('');
-    return `
-      <button type="button" class="bp-card ${isCurrent ? 'is-current' : ''}" data-choose-book="${book.id}" ${isCurrent ? 'aria-current="true"' : ''}>
-        <div class="bp-card-top">
-          <div class="bp-card-head">
-            <span class="bp-dual-swatch" aria-hidden="true">${swatches}</span>
-            <span class="bp-card-name">${escapeHtml(book.name)}</span>
-          </div>
-          <span class="bp-card-count${doneClass}">${countText}</span>
-        </div>
-        ${book.subtitle ? `<div class="bp-card-blurb">${escapeHtml(book.subtitle)}</div>` : ''}
-      </button>
-    `;
-  };
-
-  const hybridsHtml =
-    hybrids.length > 0
-      ? `
-        <div class="bp-section">
-          <div class="bp-section-head">
-            <span class="bp-section-label">Hybrids</span>
-            <span class="bp-section-sub">Two gimmicks combined</span>
-          </div>
-          <div class="bp-cards">
-            ${hybrids.map(renderHybridCard).join('')}
-          </div>
-        </div>
-      `
-      : '';
-
   body.innerHTML = `
-    <div class="bp-tabs-sticky">
-      <div class="bp-mode-tabs" role="tablist" aria-label="Movement mode">
-        ${tabsHtml}
-      </div>
+    <div class="bp-topbar">
+      <button type="button" class="bp-back-btn" data-pick-back>← All books</button>
+      <button type="button" class="bp-random-btn" data-pick-random title="Jump to a random unsolved puzzle in ${escapeHtml(info.title)}">🎲 Random</button>
     </div>
-
-    <div class="bp-section">
-      <div class="bp-section-head">
-        <span class="bp-section-label">${activeMode.label} · Pure</span>
-        <span class="bp-section-sub">${activeMode.desc}</span>
-      </div>
-      <div class="bp-tiers">
-        ${tiersHtml}
-      </div>
-    </div>
-
-    <div class="bp-section">
-      <div class="bp-section-head">
-        <span class="bp-section-label">Biomes</span>
-        <span class="bp-section-sub">${opts.pickerMode === 'classic' ? 'Each starts gentle and ramps up' : `${activeMode.label} + biome gimmick`}</span>
-      </div>
-      <div class="bp-cards">
-        ${biomes.map(renderGimmickCard).join('')}
-      </div>
-    </div>
-
-    ${hybridsHtml}
-
-    <div class="bp-footer">
-      <div class="bp-summary">
-        <span>${allBooks.length} books</span>
-        <span>·</span>
-        <span><strong>${clearedAll}</strong> solved</span>
-        <span>·</span>
-        <span>🏆 <strong>${trophiesAll}</strong></span>
-      </div>
-      <button type="button" class="text-btn bp-custom-btn ${opts.isCustomActive ? 'is-current' : ''}" data-pick-custom>Custom Generator →</button>
-    </div>
+    <p class="bp-blurb">${escapeHtml(info.blurb)}</p>
+    ${groupsHtml}
   `;
 
-  body.querySelectorAll<HTMLButtonElement>('[data-pick-mode]').forEach((btn) => {
-    btn.addEventListener('click', () => opts.onPickMode(btn.dataset.pickMode as GameMode));
-  });
+  body.querySelector('[data-pick-back]')?.addEventListener('click', () => opts.onNavigateCategory(null));
+  body.querySelector('[data-pick-random]')?.addEventListener('click', () => opts.onRandom(categoryBooks[cat]));
   body.querySelectorAll<HTMLButtonElement>('[data-choose-book]').forEach((btn) => {
     btn.addEventListener('click', () => opts.onChooseBook(Number(btn.dataset.chooseBook)));
   });
-  body.querySelector('[data-pick-custom]')?.addEventListener('click', opts.onPickCustom);
 }
 
 export function renderBrowseModalShell(open: boolean): string {

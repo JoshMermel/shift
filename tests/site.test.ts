@@ -1,6 +1,13 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { allBooks, booksForMode, isHybridBook, isPureBaseBook } from '../src/data/biomes';
+import {
+  allBooks,
+  bookDisplayTitle,
+  booksForMode,
+  categoryForBook,
+  isHybridBook,
+  isPureBaseBook,
+} from '../src/data/biomes';
 import {
   getLevelProgress,
   migrateProgressToHashes,
@@ -210,21 +217,24 @@ describe('Content-hashed progress storage & legacy migration', () => {
       expect(slugs.has(book.slug), `duplicate slug: ${book.slug}`).toBe(false);
       slugs.add(book.slug);
     }
-    expect(slugs.size).toBe(37);
+    expect(slugs.size).toBe(49);
   });
 
-  it('3-tab movement picker partitions all 37 books cleanly with 3-tier pure rows and multi-gimmick-only hybrids', () => {
+  it('7-card gallery partitions all 49 books cleanly across pure modes, biomes, and hybrids', () => {
     const classic = booksForMode('classic');
     const ice = booksForMode('ice');
     const lunar = booksForMode('lunar');
-    expect(classic.pure).toHaveLength(3);
+    expect(classic.pure).toHaveLength(8);
+    expect(classic.pure[0].levels).toHaveLength(25);
     expect(classic.biomes).toHaveLength(10);
     expect(classic.hybrids).toHaveLength(7);
-    expect(ice.pure).toHaveLength(3);
+    expect(ice.pure).toHaveLength(7);
+    expect(ice.pure[0].levels).toHaveLength(25);
     expect(ice.biomes).toHaveLength(7);
     expect(ice.hybrids).toHaveLength(1);
     expect(ice.hybrids[0].slug).toBe('glacial-prism');
-    expect(lunar.pure).toHaveLength(3);
+    expect(lunar.pure).toHaveLength(6);
+    expect(lunar.pure[0].levels).toHaveLength(25);
     expect(lunar.biomes).toHaveLength(3);
     expect(lunar.hybrids).toHaveLength(0);
     const total =
@@ -237,9 +247,16 @@ describe('Content-hashed progress storage & legacy migration', () => {
       lunar.pure.length +
       lunar.biomes.length +
       lunar.hybrids.length;
-    expect(total).toBe(37);
-    expect(allBooks.filter(isPureBaseBook)).toHaveLength(9);
+    expect(total).toBe(49);
+    expect(allBooks.filter(isPureBaseBook)).toHaveLength(21);
     expect(allBooks.filter(isHybridBook)).toHaveLength(8);
+    expect(bookDisplayTitle(classic.pure[0])).toBe('Classic · Intro');
+    expect(bookDisplayTitle(ice.pure[0])).toBe('Ice · Intro');
+    expect(bookDisplayTitle(lunar.pure[0])).toBe('Lunar · Intro');
+    expect(categoryForBook(classic.pure[0])).toBe('classic');
+    expect(categoryForBook(classic.hybrids[0])).toBe('classic-biomes');
+    expect(categoryForBook(ice.hybrids[0])).toBe('ice-biomes');
+    expect(categoryForBook(lunar.biomes[0])).toBe('lunar-biomes');
   });
 
   it('all 5,925 campaign levels produce 5,925 distinct content hashes', () => {

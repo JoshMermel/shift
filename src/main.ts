@@ -7,6 +7,7 @@ import {
   cavesBooks,
   getBookById,
   getLevelInBook,
+  type PickerCategory,
 } from './data/biomes';
 import { sound } from './engine/audio';
 import { computeOptimalHintDetailed, createInitialPawns, isSolved, stepLevel, type HintResult } from './engine/game';
@@ -84,7 +85,7 @@ class ShiftApp {
   private active: ActivePuzzle = { kind: 'book', bookId: cavesBooks[0].id, levelId: 1 };
   private activeModal: ActiveModal = null;
   private modalReturnFocus: HTMLElement | null = null;
-  private pickerMode: GameMode = 'classic';
+  private pickerCategory: PickerCategory | null = null;
   private browseNote: string | null = null;
 
   private progress: ProgressMap = loadProgress(allBooks);
@@ -263,7 +264,7 @@ class ShiftApp {
     const def = this.defaultBookAndLevel();
     this.startLevel(def.bookId, def.levelId, 'replace');
 
-    const modeHashMap: Record<string, GameMode> = {
+    const catHashMap: Record<string, PickerCategory> = {
       '#/caves': 'classic',
       '#/classic': 'classic',
       '#/ice': 'ice',
@@ -273,8 +274,8 @@ class ShiftApp {
     const directBook = allBooks.find((b) => b.slug === (biomeSlugShortcut === 'volcano' ? 'temple' : biomeSlugShortcut));
     if (hash === '#/custom') {
       this.openModal('custom');
-    } else if (hash in modeHashMap) {
-      this.pickerMode = modeHashMap[hash];
+    } else if (hash in catHashMap) {
+      this.pickerCategory = catHashMap[hash];
       this.openModal('books');
     } else if (directBook) {
       this.startLevel(directBook.id, this.savedLevelForBook(directBook.id), 'replace');
@@ -914,7 +915,7 @@ class ShiftApp {
     } else if (bookIdx >= 0 && bookIdx + 1 < modeBooks.length) {
       this.startLevel(modeBooks[bookIdx + 1].id, 1, 'replace');
     } else {
-      this.pickerMode = book.mode;
+      this.pickerCategory = null;
       this.openModal('books');
     }
   }
@@ -977,18 +978,38 @@ class ShiftApp {
     }
   }
 
+  private startRandomPuzzleFrom(books: typeof allBooks): void {
+    const unsolved: { bookId: number; levelId: number }[] = [];
+    const fallback: { bookId: number; levelId: number }[] = [];
+    for (const book of books) {
+      for (const lv of book.levels) {
+        if (!getLevelProgress(this.progress, lv, book.mode)) {
+          unsolved.push({ bookId: book.id, levelId: lv.id });
+        }
+        fallback.push({ bookId: book.id, levelId: lv.id });
+      }
+    }
+    const pool = unsolved.length > 0 ? unsolved : fallback;
+    if (pool.length === 0) return;
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    this.startLevel(pick.bookId, pick.levelId, 'push');
+  }
+
   private refreshBookPickerBody(): void {
     const body = this.root.querySelector<HTMLElement>('[data-book-picker-body]');
     if (!body) return;
     renderBookPickerBody(body, this.root.querySelector<HTMLElement>('[data-book-picker-title]'), {
-      pickerMode: this.pickerMode,
+      pickerCategory: this.pickerCategory,
       currentBookId: this.active.kind === 'book' ? this.active.bookId : null,
       isCustomActive: this.active.kind === 'custom',
       progress: this.progress,
-      onPickMode: (mode) => {
-        this.pickerMode = mode;
+      onNavigateCategory: (cat) => {
+        this.pickerCategory = cat;
         this.refreshBookPickerBody();
         body.scrollTop = 0;
+      },
+      onRandom: (books) => {
+        this.startRandomPuzzleFrom(books);
       },
       onPickCustom: () => {
         this.openModal('custom');
@@ -1122,6 +1143,11 @@ class ShiftApp {
   private bindKeyboard(): void {
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
+        if (this.activeModal === 'books' && this.pickerCategory !== null) {
+          this.pickerCategory = null;
+          this.refreshBookPickerBody();
+          return;
+        }
         if (this.anyModalOpen()) {
           this.closeModals();
           return;
@@ -1354,7 +1380,7 @@ class ShiftApp {
       else if (hasSprings) ruleNote = `${modePrefix}springs fling dots 2 spaces over obstacles`;
       else if (book.mode === 'ice') ruleNote = 'Dots slide to walls';
       else if (book.mode === 'lunar') ruleNote = 'Dots leap 2 spaces until clipped';
-      else if (book.slug === 'caves-starter') ruleNote = 'Shift all dots onto matching squares';
+      else if (book.slug === 'caves-intro') ruleNote = 'Shift all dots onto matching squares';
     } else if (this.customPuzzle) {
       const p = this.customParams;
       bookBtnLabel = `Custom #${this.customCounter}`;
@@ -1393,7 +1419,7 @@ class ShiftApp {
         </header>
 
         <nav class="nav-bar" aria-label="Book and puzzle navigation">
-          <button type="button" class="book-btn" data-open-books aria-haspopup="dialog" aria-label="Choose a biome">
+          <button type="button" class="book-btn" data-open-books aria-haspopup="dialog" aria-label="Choose a book">
             <span class="book-btn-name">${bookBtnLabel}</span>
             <span class="book-btn-caret" aria-hidden="true">▾</span>
           </button>
@@ -1451,7 +1477,7 @@ class ShiftApp {
 
     this.root.querySelector('[data-open-settings]')?.addEventListener('click', () => this.openModal('settings'));
     this.root.querySelector('[data-open-books]')?.addEventListener('click', () => {
-      this.pickerMode = ctx.mode;
+      this.pickerCategory = null;
       this.openModal('books');
     });
     this.root.querySelector('[data-open-browse]')?.addEventListener('click', () => this.openModal('browse'));

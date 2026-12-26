@@ -158,7 +158,7 @@ export function gimmickBiomesOf(book: BookData): Biome[] {
   return bookBiomes(book).filter((b) => !MOVEMENT_BIOMES.has(b));
 }
 
-/** True for Pure Caves / Pure Ice / Pure Lunar 3-tier books (Starter / Standard / Master). */
+/** True for Pure Classic / Pure Ice / Pure Lunar books (no non-movement gimmicks). */
 export function isPureBaseBook(book: BookData): boolean {
   return gimmickBiomesOf(book).length === 0;
 }
@@ -168,9 +168,25 @@ export function isHybridBook(book: BookData): boolean {
   return gimmickBiomesOf(book).length >= 2;
 }
 
+export type PickerCategory =
+  | 'classic'
+  | 'classic-biomes'
+  | 'ice'
+  | 'ice-biomes'
+  | 'lunar'
+  | 'lunar-biomes';
+
+export function categoryForBook(book: BookData): PickerCategory {
+  if (isPureBaseBook(book)) {
+    return book.mode === 'ice' ? 'ice' : book.mode === 'lunar' ? 'lunar' : 'classic';
+  }
+  return book.mode === 'ice' ? 'ice-biomes' : book.mode === 'lunar' ? 'lunar-biomes' : 'classic-biomes';
+}
+
 export function bookDisplayTitle(book: BookData): string {
   if (isPureBaseBook(book)) {
-    return `${biomeName(bookPrimaryBiome(book))} · ${book.name}`;
+    const modeLabel = book.mode === 'ice' ? 'Ice' : book.mode === 'lunar' ? 'Lunar' : 'Classic';
+    return `${modeLabel} · ${book.name}`;
   }
   return book.name;
 }
