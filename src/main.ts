@@ -979,20 +979,41 @@ class ShiftApp {
   }
 
   private startRandomPuzzleFrom(books: typeof allBooks): void {
-    const unsolved: { bookId: number; levelId: number }[] = [];
-    const fallback: { bookId: number; levelId: number }[] = [];
-    for (const book of books) {
-      for (const lv of book.levels) {
-        if (!getLevelProgress(this.progress, lv, book.mode)) {
-          unsolved.push({ bookId: book.id, levelId: lv.id });
-        }
-        fallback.push({ bookId: book.id, levelId: lv.id });
-      }
+    if (books.length === 0) return;
+    // Two-stage random (matching loops): pick uniformly across books with unsolved puzzles, then a random unsolved puzzle inside it.
+    const booksWithUnsolved = books.filter((b) =>
+      b.levels.some((lv) => !getLevelProgress(this.progress, lv, b.mode))
+    );
+    const bookPool = booksWithUnsolved.length > 0 ? booksWithUnsolved : books;
+    const book = bookPool[Math.floor(Math.random() * bookPool.length)];
+
+    const unsolvedIds = book.levels
+      .filter((lv) => !getLevelProgress(this.progress, lv, book.mode))
+      .map((lv) => lv.id);
+    const allIds = book.levels.map((lv) => lv.id);
+    const rawPool = unsolvedIds.length > 0 ? unsolvedIds : allIds;
+    if (rawPool.length === 0) return;
+
+    const currentLevelId =
+      this.active.kind === 'book' && this.active.bookId === book.id ? this.active.levelId : -1;
+    const levelPool =
+      rawPool.length > 1 && currentLevelId >= 0 ? rawPool.filter((id) => id !== currentLevelId) : rawPool;
+    const levelId = levelPool[Math.floor(Math.random() * levelPool.length)];
+    this.startLevel(book.id, levelId, 'push');
+  }
+
+  private navigateBookPickerCategory(nextCat: PickerCategory | null): void {
+    const prevCat = this.pickerCategory;
+    this.pickerCategory = nextCat;
+    const body = this.root.querySelector<HTMLElement>('[data-book-picker-body]');
+    this.refreshBookPickerBody();
+    if (!body) return;
+    body.scrollTop = 0;
+    if (nextCat !== null) {
+      body.querySelector<HTMLElement>('[data-pick-back]')?.focus();
+    } else if (prevCat !== null) {
+      body.querySelector<HTMLElement>(`[data-pick-category="${prevCat}"]`)?.focus();
     }
-    const pool = unsolved.length > 0 ? unsolved : fallback;
-    if (pool.length === 0) return;
-    const pick = pool[Math.floor(Math.random() * pool.length)];
-    this.startLevel(pick.bookId, pick.levelId, 'push');
   }
 
   private refreshBookPickerBody(): void {
@@ -1004,9 +1025,7 @@ class ShiftApp {
       isCustomActive: this.active.kind === 'custom',
       progress: this.progress,
       onNavigateCategory: (cat) => {
-        this.pickerCategory = cat;
-        this.refreshBookPickerBody();
-        body.scrollTop = 0;
+        this.navigateBookPickerCategory(cat);
       },
       onRandom: (books) => {
         this.startRandomPuzzleFrom(books);
@@ -1144,8 +1163,7 @@ class ShiftApp {
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         if (this.activeModal === 'books' && this.pickerCategory !== null) {
-          this.pickerCategory = null;
-          this.refreshBookPickerBody();
+          this.navigateBookPickerCategory(null);
           return;
         }
         if (this.anyModalOpen()) {

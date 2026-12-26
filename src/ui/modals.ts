@@ -4,6 +4,7 @@ import {
   booksForMode,
   categoryForBook,
   gimmickBiomesOf,
+  isPureBaseBook,
   modeToDefaultBiome,
   type PickerCategory,
 } from '../data/biomes';
@@ -289,6 +290,11 @@ function renderDualEmblem(ids: EmblemId[]): string {
   return `<span class="bp-emblem-dual" aria-hidden="true">${ids.map((id) => renderEmblem(id, false)).join('')}</span>`;
 }
 
+function renderSizeBadge(mode: GameMode, size: number): string {
+  const t = EMBLEM_TINT[modeToDefaultBiome(mode)];
+  return `<span class="bp-emblem bp-emblem-size" style="background:${t.bg};color:${t.accent}" aria-hidden="true">${size}×${size}</span>`;
+}
+
 function sumCategoryStats(books: BookData[], progress: ProgressMap): { cleared: number; total: number; trophies: number } {
   let cleared = 0;
   let total = 0;
@@ -344,8 +350,8 @@ export function renderBookPickerBody(
       { cat: 'classic', icon: 'caves', name: 'Classic', blurb: 'Shift 1 step together' },
       { cat: 'classic-biomes', icon: 'classicBiomes', name: 'Classic Biomes', blurb: `${classic.biomes.length} biomes + ${classic.hybrids.length} hybrids` },
       { cat: 'ice', icon: 'ice', name: 'Ice', blurb: 'Slide until blocked' },
-      { cat: 'ice-biomes', icon: 'iceBiomes', name: 'Ice Biomes', blurb: `${ice.biomes.length} biomes + Glacial Prism` },
-      { cat: 'lunar', icon: 'lunar', name: 'Lunar', blurb: 'Leap 2 spaces until clipped' },
+      { cat: 'ice-biomes', icon: 'iceBiomes', name: 'Ice Biomes', blurb: `${ice.biomes.length} biomes + ${ice.hybrids.length} hybrid${ice.hybrids.length === 1 ? '' : 's'}` },
+      { cat: 'lunar', icon: 'lunar', name: 'Lunar', blurb: 'Leap 2 spaces at once' },
       { cat: 'lunar-biomes', icon: 'lunarBiomes', name: 'Lunar Biomes', blurb: '2-space board twists' },
     ];
 
@@ -370,13 +376,14 @@ export function renderBookPickerBody(
       })
       .join('');
 
+    const summaryHtml =
+      overall.cleared === 0
+        ? `<span><strong>${allBooks.length}</strong> books</span><span>·</span><span><strong>${overall.total.toLocaleString()}</strong> puzzles</span>`
+        : `<span><strong>${overall.cleared.toLocaleString()}</strong> / ${overall.total.toLocaleString()} solved</span><span>·</span><span>🏆 <strong>${overall.trophies.toLocaleString()}</strong></span>`;
+
     body.innerHTML = `
       <div class="bp-topbar">
-        <div class="bp-summary">
-          <span><strong>${overall.cleared.toLocaleString()}</strong> / ${overall.total.toLocaleString()} solved</span>
-          <span>·</span>
-          <span>🏆 <strong>${overall.trophies.toLocaleString()}</strong></span>
-        </div>
+        <div class="bp-summary">${summaryHtml}</div>
         <button type="button" class="bp-random-btn" data-pick-random title="Jump to a random unsolved puzzle">🎲 Random</button>
       </div>
 
@@ -386,7 +393,7 @@ export function renderBookPickerBody(
           ${renderEmblem('custom', true)}
           <div class="bp-gallery-wide-main">
             <div class="bp-gallery-name">Custom Generator</div>
-            <div class="bp-gallery-blurb">Mix movement, gimmicks, board size, and length on demand</div>
+            <div class="bp-gallery-blurb">Mix rules &amp; board size</div>
           </div>
           <span class="bp-gallery-meta">∞ puzzles</span>
         </button>
@@ -455,7 +462,9 @@ export function renderBookPickerBody(
     const emblemHtml =
       gBiomes.length >= 2
         ? renderDualEmblem(gBiomes.slice(0, 2) as EmblemId[])
-        : renderEmblem((gBiomes[0] ?? modeToDefaultBiome(book.mode)) as EmblemId, false);
+        : isPureBaseBook(book) && book.name !== 'Intro'
+          ? renderSizeBadge(book.mode, book.size)
+          : renderEmblem((gBiomes[0] ?? modeToDefaultBiome(book.mode)) as EmblemId, false);
     const doneClass = st.cleared >= book.levels.length ? ' is-done' : '';
     const countText =
       st.cleared > 0 ? `${st.cleared} / ${book.levels.length}` : `${book.levels.length}`;
@@ -501,6 +510,10 @@ export function renderBookPickerBody(
   body.querySelector('[data-pick-random]')?.addEventListener('click', () => opts.onRandom(categoryBooks[cat]));
   body.querySelectorAll<HTMLButtonElement>('[data-choose-book]').forEach((btn) => {
     btn.addEventListener('click', () => opts.onChooseBook(Number(btn.dataset.chooseBook)));
+  });
+
+  requestAnimationFrame(() => {
+    body.querySelector<HTMLElement>('.bp-book-row.is-current')?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
   });
 }
 

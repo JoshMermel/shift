@@ -421,7 +421,7 @@ describe('SHIFT 49-book campaign integrity (5,925 levels)', () => {
 });
 
 describe('Desert & Neutral Dot double-ablation quality gate (3 books · 425 levels)', () => {
-  it('every Neutral Dot level (Desert 401, Ice Neutral Dot 107 & Dusty Ruins 402) fails both removal and static-wall freeze ablations', () => {
+  it('every Neutral Dot level (Desert 401, Frost Dunes 107 & Dusty Ruins 402) fails both removal and static-wall freeze ablations', () => {
     const checkRoving = (book: BookData) => {
       for (const lv of book.levels) {
         const coloredOnly = lv.pawns.filter(([c]) => c >= 0);

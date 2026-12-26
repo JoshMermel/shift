@@ -4,7 +4,7 @@
       "id": 902,
       "slug": "ice-intro",
       "name": "Intro",
-      "subtitle": "25 gentle 4×4 starters · 2 sliding dots",
+      "subtitle": "Gentle 4×4 starters · 2 sliding dots",
       "mode": "ice",
       "biome": "ice",
       "levels": [
@@ -33351,7 +33351,7 @@
     {
       "id": 107,
       "slug": "ice-desert",
-      "name": "Ice Neutral Dot",
+      "name": "Frost Dunes",
       "subtitle": "Neutral ○ dots slide as roving stoppers",
       "mode": "ice",
       "biome": "desert",
