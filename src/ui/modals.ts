@@ -116,9 +116,9 @@ export function renderSettingsModalShell(settings: SettingsState, open: boolean)
 export function renderBookPickerModalShell(open: boolean): string {
   return `
     <div class="modal-backdrop ${open ? 'visible' : ''}" data-book-modal aria-hidden="${!open}" ${open ? '' : 'inert'}>
-      <div class="modal-card modal-card-wide" role="dialog" aria-modal="true" aria-label="Choose a book">
+      <div class="modal-card modal-card-wide" role="dialog" aria-modal="true" aria-label="Library">
         <div class="modal-header">
-          <h3 data-book-picker-title>Choose a book</h3>
+          <h3 data-book-picker-title>Library</h3>
           <button type="button" class="text-btn" data-close-modal>Done</button>
         </div>
         <div class="modal-scroll" data-book-picker-body></div>
@@ -147,9 +147,9 @@ type EmblemId =
   | 'custom';
 
 const EMBLEM_TINT: Record<EmblemId, { bg: string; fg: string; accent: string }> = {
-  caves: { bg: '#2c2c32', fg: '#e4e4e7', accent: '#38bdf8' },
-  ice: { bg: '#0c2a3a', fg: '#38bdf8', accent: '#bae6fd' },
-  lunar: { bg: '#1e2444', fg: '#8b9cf4', accent: '#c7d2fe' },
+  caves: { bg: '#2c2d35', fg: '#f4f4f5', accent: '#38bdf8' },
+  ice: { bg: '#0b3854', fg: '#7dd3fc', accent: '#e0f2fe' },
+  lunar: { bg: '#212554', fg: '#c7d2fe', accent: '#818cf8' },
   forest: { bg: '#122b1a', fg: '#22c55e', accent: '#86efac' },
   desert: { bg: '#33280d', fg: '#eab308', accent: '#fde047' },
   temple: { bg: '#352014', fg: '#d98a57', accent: '#f0b68a' },
@@ -160,10 +160,10 @@ const EMBLEM_TINT: Record<EmblemId, { bg: string; fg: string; accent: string }> 
   amber: { bg: '#381e09', fg: '#e8831f', accent: '#fdba74' },
   crystal: { bg: '#221a3c', fg: '#a78bfa', accent: '#ddd6fe' },
   meadow: { bg: '#1c2c0d', fg: '#84cc16', accent: '#bef264' },
-  classicBiomes: { bg: '#23242a', fg: '#22c55e', accent: '#a78bfa' },
-  iceBiomes: { bg: '#0c2a3a', fg: '#38bdf8', accent: '#bae6fd' },
-  lunarBiomes: { bg: '#1e2444', fg: '#8b9cf4', accent: '#c7d2fe' },
-  custom: { bg: '#232328', fg: '#a1a1aa', accent: '#e4e4e7' },
+  classicBiomes: { bg: '#153624', fg: '#4ade80', accent: '#fbbf24' },
+  iceBiomes: { bg: '#133b42', fg: '#2dd4bf', accent: '#c4b5fd' },
+  lunarBiomes: { bg: '#321f4a', fg: '#d8b4fe', accent: '#fbbf24' },
+  custom: { bg: '#26262b', fg: '#d4d4d8', accent: '#fafafa' },
 };
 
 function emblemSvg(id: EmblemId): string {
@@ -171,44 +171,50 @@ function emblemSvg(id: EmblemId): string {
   switch (id) {
     case 'caves':
       return `<svg viewBox="0 0 28 28" class="bp-emblem-svg" aria-hidden="true">
-        <rect x="4" y="4" width="8.5" height="8.5" rx="2" fill="none" stroke="${t.accent}" stroke-width="2"/>
-        <circle cx="19.5" cy="8.25" r="4.2" fill="${t.accent}"/>
-        <circle cx="8.25" cy="19.5" r="4.2" fill="#f43f5e"/>
-        <rect x="15.5" y="15.5" width="8.5" height="8.5" rx="2" fill="none" stroke="#f43f5e" stroke-width="2"/>
+        <rect x="3.5" y="3.5" width="9" height="9" rx="2.2" fill="none" stroke="#38bdf8" stroke-width="2.4"/>
+        <circle cx="20" cy="8" r="4.6" fill="#38bdf8"/>
+        <circle cx="8" cy="20" r="4.6" fill="#fb7185"/>
+        <rect x="15.5" y="15.5" width="9" height="9" rx="2.2" fill="none" stroke="#fb7185" stroke-width="2.4"/>
       </svg>`;
     case 'ice':
       return `<svg viewBox="0 0 28 28" class="bp-emblem-svg" aria-hidden="true">
-        <line x1="4" y1="14" x2="14.5" y2="14" stroke="${t.accent}" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="2.5 3"/>
-        <circle cx="16.5" cy="14" r="4.5" fill="${t.fg}"/>
-        <rect x="22.5" y="5" width="3" height="18" rx="1.2" fill="${t.accent}"/>
+        <g stroke="${t.accent}" stroke-width="2.2" stroke-linecap="round" fill="none">
+          <line x1="14" y1="3" x2="14" y2="25"/>
+          <line x1="4.5" y1="8.5" x2="23.5" y2="19.5"/>
+          <line x1="23.5" y1="8.5" x2="4.5" y2="19.5"/>
+          <path d="M11 6 L14 8.8 L17 6"/>
+          <path d="M11 22 L14 19.2 L17 22"/>
+          <path d="M6.5 13 L9.8 11.5 L8.8 8"/>
+          <path d="M21.5 15 L18.2 16.5 L19.2 20"/>
+          <path d="M21.5 13 L18.2 11.5 L19.2 8"/>
+          <path d="M6.5 15 L9.8 16.5 L8.8 20"/>
+        </g>
+        <circle cx="14" cy="14" r="2.6" fill="${t.fg}"/>
       </svg>`;
     case 'lunar':
       return `<svg viewBox="0 0 28 28" class="bp-emblem-svg" aria-hidden="true">
-        <circle cx="6.5" cy="19" r="3" fill="${t.fg}" opacity="0.45"/>
-        <path d="M7.5 16 Q14 5 20.5 15" fill="none" stroke="${t.accent}" stroke-width="2.2" stroke-linecap="round"/>
-        <circle cx="21.5" cy="18.5" r="4" fill="${t.fg}"/>
+        <path d="M18.5 5.2 A9.5 9.5 0 1 0 22.8 18.8 A7.4 7.4 0 1 1 18.5 5.2 Z" fill="${t.fg}"/>
+        <circle cx="21" cy="9.5" r="2.1" fill="${t.accent}"/>
       </svg>`;
     case 'classicBiomes':
       return `<svg viewBox="0 0 28 28" class="bp-emblem-svg" aria-hidden="true">
-        <circle cx="8" cy="8" r="3.6" fill="#22c55e"/>
-        <rect x="16" y="4.5" width="7.5" height="7.5" rx="1.5" fill="#d98a57"/>
-        <line x1="5" y1="23" x2="12" y2="16" stroke="#a78bfa" stroke-width="2.8" stroke-linecap="round"/>
-        <path d="M16 17 L23 19.5 L16 22" fill="none" stroke="#84cc16" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+        <rect x="3" y="3" width="10" height="10" rx="2.5" fill="#22c55e"/>
+        <rect x="15" y="3" width="10" height="10" rx="2.5" fill="#d98a57"/>
+        <rect x="3" y="15" width="10" height="10" rx="2.5" fill="#a78bfa"/>
+        <rect x="15" y="15" width="10" height="10" rx="2.5" fill="#f59e0b"/>
       </svg>`;
     case 'iceBiomes':
       return `<svg viewBox="0 0 28 28" class="bp-emblem-svg" aria-hidden="true">
-        <rect x="3.5" y="4" width="2.8" height="20" rx="1.2" fill="${t.accent}" opacity="0.85"/>
-        <circle cx="12.5" cy="8.5" r="3.5" fill="#22c55e"/>
-        <rect x="17.5" y="5" width="6.5" height="6.5" rx="1.5" fill="#e8831f"/>
-        <line x1="9.5" y1="23" x2="16.5" y2="16" stroke="#a78bfa" stroke-width="2.6" stroke-linecap="round"/>
-        <circle cx="21" cy="19.5" r="3.2" fill="none" stroke="#eab308" stroke-width="2.2"/>
+        <line x1="3" y1="14" x2="9.5" y2="14" stroke="#7dd3fc" stroke-width="2.6" stroke-linecap="round"/>
+        <polygon points="14,3.5 23.5,14 14,24.5 7.5,14" fill="#38bdf8" fill-opacity="0.28" stroke="#7dd3fc" stroke-width="2.2" stroke-linejoin="round"/>
+        <line x1="19.5" y1="10.5" x2="25.5" y2="6.5" stroke="#c084fc" stroke-width="2.4" stroke-linecap="round"/>
+        <line x1="19.5" y1="17.5" x2="25.5" y2="21.5" stroke="#fbbf24" stroke-width="2.4" stroke-linecap="round"/>
       </svg>`;
     case 'lunarBiomes':
       return `<svg viewBox="0 0 28 28" class="bp-emblem-svg" aria-hidden="true">
-        <path d="M5 13 Q14 2.5 23 13" fill="none" stroke="${t.accent}" stroke-width="2.2" stroke-linecap="round"/>
-        <circle cx="7" cy="19.5" r="3.1" fill="none" stroke="#e5ac2e" stroke-width="2.1"/>
-        <rect x="11.5" y="16.5" width="6" height="6" rx="1.4" fill="#e8831f"/>
-        <line x1="19.5" y1="22.5" x2="24.5" y2="17.5" stroke="#a78bfa" stroke-width="2.6" stroke-linecap="round"/>
+        <circle cx="14" cy="14" r="6.2" fill="#f59e0b"/>
+        <ellipse cx="14" cy="14" rx="11.5" ry="4.4" transform="rotate(-24 14 14)" fill="none" stroke="#d8b4fe" stroke-width="2.4"/>
+        <circle cx="22.5" cy="8.5" r="2.2" fill="#fde68a"/>
       </svg>`;
     case 'forest':
       return `<svg viewBox="0 0 28 28" class="bp-emblem-svg" aria-hidden="true">
@@ -273,10 +279,10 @@ function emblemSvg(id: EmblemId): string {
       </svg>`;
     case 'custom':
       return `<svg viewBox="0 0 28 28" class="bp-emblem-svg" aria-hidden="true">
-        <line x1="5" y1="9" x2="23" y2="9" stroke="${t.fg}" stroke-width="2" stroke-linecap="round"/>
-        <circle cx="11" cy="9" r="2.6" fill="${t.accent}"/>
-        <line x1="5" y1="19" x2="23" y2="19" stroke="${t.fg}" stroke-width="2" stroke-linecap="round"/>
-        <circle cx="18" cy="19" r="2.6" fill="${t.accent}"/>
+        <line x1="4" y1="9" x2="24" y2="9" stroke="${t.fg}" stroke-width="2.4" stroke-linecap="round"/>
+        <circle cx="10.5" cy="9" r="3" fill="${t.accent}"/>
+        <line x1="4" y1="19" x2="24" y2="19" stroke="${t.fg}" stroke-width="2.4" stroke-linecap="round"/>
+        <circle cx="18" cy="19" r="3" fill="${t.accent}"/>
       </svg>`;
   }
 }
@@ -336,7 +342,7 @@ export function renderBookPickerBody(
   };
 
   if (opts.pickerCategory === null) {
-    if (titleEl) titleEl.textContent = 'Choose a book';
+    if (titleEl) titleEl.textContent = 'Library';
     const overall = sumCategoryStats(allBooks, opts.progress);
     const activeBook = opts.currentBookId !== null ? allBooks.find((b) => b.id === opts.currentBookId) : undefined;
     const activeCat = activeBook ? categoryForBook(activeBook) : null;
@@ -499,7 +505,7 @@ export function renderBookPickerBody(
 
   body.innerHTML = `
     <div class="bp-topbar">
-      <button type="button" class="bp-back-btn" data-pick-back>← All books</button>
+      <button type="button" class="bp-back-btn" data-pick-back>← Library</button>
       <button type="button" class="bp-random-btn" data-pick-random title="Jump to a random unsolved puzzle in ${escapeHtml(info.title)}">🎲 Random</button>
     </div>
     <p class="bp-blurb">${escapeHtml(info.blurb)}</p>

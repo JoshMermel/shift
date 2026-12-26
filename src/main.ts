@@ -1437,7 +1437,7 @@ class ShiftApp {
         </header>
 
         <nav class="nav-bar" aria-label="Book and puzzle navigation">
-          <button type="button" class="book-btn" data-open-books aria-haspopup="dialog" aria-label="Choose a book">
+          <button type="button" class="book-btn" data-open-books aria-haspopup="dialog" aria-label="Open library">
             <span class="book-btn-name">${bookBtnLabel}</span>
             <span class="book-btn-caret" aria-hidden="true">▾</span>
           </button>
