@@ -57,8 +57,8 @@ const allBooks: BookData[] = [
   ...meadowCampaign.books,
 ];
 
-describe('SHIFT 37-book streamlined campaign integrity (4,675 levels)', () => {
-  it('contains 37 unique-ID packs across 3 movement modes with full pure Caves/Ice/Lunar chapters (4,675 total)', () => {
+describe('SHIFT 37-book streamlined campaign integrity (5,925 levels)', () => {
+  it('contains 37 unique-ID packs across 3 movement modes with uniform 225-level Classic biomes and full pure chapters (5,925 total)', () => {
     expect(cavesCampaign.books).toHaveLength(3);
     expect(iceCampaign.books).toHaveLength(5);
     expect(forestCampaign.books).toHaveLength(2);
@@ -83,6 +83,16 @@ describe('SHIFT 37-book streamlined campaign integrity (4,675 levels)', () => {
       104: 200,
       1001: 225,
       1003: 200,
+      201: 225,
+      401: 225,
+      301: 225,
+      601: 225,
+      701: 225,
+      801: 225,
+      1101: 225,
+      1202: 225,
+      1302: 225,
+      1402: 225,
     };
 
     const seenIds = new Set<number>();
@@ -105,7 +115,7 @@ describe('SHIFT 37-book streamlined campaign integrity (4,675 levels)', () => {
       }
       total += book.levels.length;
     }
-    expect(total).toBe(4675);
+    expect(total).toBe(5925);
   });
 
   it('live optimal hint solver matches stored `opt` across all 37 books', () => {
@@ -415,7 +425,7 @@ describe('SHIFT 37-book streamlined campaign integrity (4,675 levels)', () => {
   });
 });
 
-describe('Desert & Neutral Dot double-ablation quality gate (3 books · 300 levels)', () => {
+describe('Desert & Neutral Dot double-ablation quality gate (3 books · 425 levels)', () => {
   it('every Neutral Dot level (Desert 401, Ice Neutral Dot 107 & Dusty Ruins 402) fails both removal and static-wall freeze ablations', () => {
     const checkRoving = (book: BookData) => {
       for (const lv of book.levels) {
